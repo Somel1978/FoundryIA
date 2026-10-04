@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { headers } from "next/headers";
+import { FoundryInstall } from "@/components/foundry-install";
+import { compatibilityLabel, liveFoundryRelease, parseStoredManifest, publicOrigin, stableManifestUrl } from "@/lib/foundry";
 import { Download, Package, Settings2 } from "lucide-react";
 import { projectDownloadTotals } from "@/lib/downloads";
 import { and, count, desc, eq, getDb, issues, releases } from "@foundry/db";
@@ -33,7 +36,11 @@ export default async function ProjectLayout({ children, params }: LayoutProps<"/
   const published = and(eq(releases.projectId, project.id), eq(releases.published, true));
   const releaseCount = db.select({ n: count() }).from(releases).where(published).get()?.n ?? 0;
   const downloads = projectDownloadTotals({ publishedOnly: true }).get(project.id) ?? 0;
-  const latest = db.select().from(releases).where(published).orderBy(desc(releases.publishedAt)).get();
+  const live = liveFoundryRelease(project.id);
+  const liveManifest = live ? parseStoredManifest(live) : null;
+  const origin = publicOrigin(await headers());
+  // With a Foundry module, "latest" means what the install link serves (highest version).
+  const latest = live ?? db.select().from(releases).where(published).orderBy(desc(releases.publishedAt)).get();
 
   return (
     <div>
@@ -63,8 +70,16 @@ export default async function ProjectLayout({ children, params }: LayoutProps<"/
           </h1>
           {project.description && <p className="mt-3 max-w-2xl text-lg text-muted">{project.description}</p>}
           <div className="mt-6 flex flex-wrap gap-2">
+            {live && liveManifest && (
+              <FoundryInstall
+                manifestUrl={stableManifestUrl(origin, project.slug)}
+                moduleId={liveManifest.id}
+                version={liveManifest.version}
+                compatibility={compatibilityLabel(liveManifest)}
+              />
+            )}
             {latest && (
-              <Link href={`/p/${project.slug}/releases`} className="btn btn-primary">
+              <Link href={`/p/${project.slug}/releases`} className={live ? "btn" : "btn btn-primary"}>
                 <Package className="size-4" /> Get {latest.tag}
               </Link>
             )}

@@ -6,7 +6,7 @@ import { dataDir, monorepoRoot } from "@foundry/env";
 import * as schema from "./schema";
 
 export * from "./schema";
-export { and, asc, count, desc, eq, inArray, isNull, like, max, ne, or, sql } from "drizzle-orm";
+export { and, asc, count, desc, eq, inArray, isNotNull, isNull, like, max, ne, or, sql } from "drizzle-orm";
 
 export type DB = BetterSQLite3Database<typeof schema>;
 

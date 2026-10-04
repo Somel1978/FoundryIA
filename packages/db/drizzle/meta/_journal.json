@@ -15,6 +15,13 @@
       "when": 1790281455635,
       "tag": "0001_nervous_the_hunter",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1791080557208,
+      "tag": "0002_milky_namorita",
+      "breakpoints": true
     }
   ]
 }

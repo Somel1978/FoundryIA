@@ -85,11 +85,49 @@ release files) lives in `./data` by default — set `DATA_DIR` to move it. Back 
 - **Media.** Images (JPG/PNG/GIF/WebP/AVIF) and videos (MP4/WebM/MOV) are verified by their file
   signature, not their name; SVG and HTML are rejected. Videos stream with seeking (HTTP Range).
   The first uploaded image becomes the thumbnail; star another to change it.
+- **Foundry VTT modules** get a permanent manifest link for manual install and updates (see below).
 - **Releases** start as drafts; attach files, then publish. Download counts are tracked.
 - **Visibility.** Private projects (and their files, releases and downloads) return 404 to visitors;
   while signed in as admin you can preview them on the public pages.
 - **Auth.** Single admin password; sessions are signed JWT cookies (`SESSION_SECRET`). Admin pages,
   server actions and upload endpoints each verify the session. Public forms include a honeypot field.
+
+## Foundry VTT modules (manual install link)
+
+Projects that ship a Foundry VTT module get an **Install in Foundry VTT** button with a permanent
+manifest link:
+
+```
+https://<PUBLIC_URL>/p/<project>/module.json
+```
+
+Users paste it into Foundry → **Add-on Modules → Install Module → Manifest URL**. Foundry's
+**Check for Updates** re-reads the same link, so publishing a release with a higher `version` *is*
+the update. No Foundry marketplace listing is needed.
+
+**Publishing a module version**
+
+1. Create a release and upload the module zip. A zip containing a `module.json` is detected
+   automatically. Or click **Use as Foundry module** next to an uploaded zip.
+2. `module.json` can sit at the zip root, or in a folder next to other things (e.g. `module/` +
+   `plugin/`). In the folder case Foundry is served a zip of just that folder, and the full upload
+   stays downloadable as-is.
+3. Publish. The install link serves the published release with the **highest module version**.
+   Publishing an older hotfix never downgrades new installs.
+
+When served, `module.json` is the file from the zip with `manifest` set to the permanent link and
+`download` set to `/p/<project>/releases/<tag>/module.zip`. `url`, `bugs` and `changelog` are filled
+in if empty. Foundry installs and updates count as release downloads.
+
+Checks on upload: a missing or invalid `module.json`, a bad or changed module `id` (Foundry matches
+updates by id), and a missing `version` are rejected. The admin page warns about a missing
+`compatibility`, a version that doesn't match the tag, and a version that isn't newer than an
+already published one. A pinned per-version link is also available on the Releases page.
+
+**Set `PUBLIC_URL`** (e.g. `https://code.example.com`, asked by `pnpm setup-env`). Installed modules
+keep the manifest link forever, so it must not depend on how someone reached the site. Make sure
+Cloudflare doesn't challenge `/p/*/module.json` or `/p/*/releases/*/module.zip` (Bot Fight Mode /
+Under Attack): Foundry fetches them from its server, not from a browser.
 
 ## Deploying (behind a Cloudflare Tunnel)
 

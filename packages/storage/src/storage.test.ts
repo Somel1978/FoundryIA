@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
-import { strToU8, zipSync } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
 
 const tmp = mkdtempSync(path.join(tmpdir(), "foundry-storage-"));
 process.env.DATA_DIR = tmp;
@@ -95,5 +95,69 @@ describe("media", () => {
     assert.equal(text, "2345");
     await storage.deleteMedia("m1");
     assert.equal(storage.mediaSize("m1"), null);
+  });
+});
+
+describe("foundry module zips", () => {
+  const manifest = (m: object) => strToU8(JSON.stringify(m));
+  const good = { id: "my-module", title: "My Module", version: "1.2.0", compatibility: { minimum: "12", verified: "13" } };
+
+  test("reads a valid module.json at the zip root", () => {
+    const r = storage.inspectFoundryModuleZip(zipSync({ "module.json": manifest(good), "scripts/main.js": strToU8("x") }));
+    assert.ok(r.ok);
+    assert.equal(r.ok && r.manifest.id, "my-module");
+    assert.deepEqual(r.ok && r.warnings, []);
+  });
+
+  test("handles a UTF-8 BOM and warns about missing compatibility", () => {
+    const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...manifest({ id: "a", title: "A", version: "1" })]);
+    const r = storage.inspectFoundryModuleZip(zipSync({ "module.json": bom }));
+    assert.ok(r.ok);
+    assert.match(r.ok ? r.warnings[0]! : "", /compatibility/);
+  });
+
+  test("finds module.json in a subfolder next to other things and repacks it", () => {
+    const zip = zipSync({
+      "module/module.json": manifest(good),
+      "module/scripts/main.js": strToU8("main"),
+      "plugin/manifest.json": strToU8("{}"),
+      "README.md": strToU8("readme"),
+      "__MACOSX/module/._module.json": strToU8("junk"),
+    });
+    const r = storage.inspectFoundryModuleZip(zip);
+    assert.ok(r.ok);
+    assert.equal(r.ok && r.root, "module/");
+    const repacked = unzipSync(storage.repackFoundryModule(zip, "module/"));
+    assert.deepEqual(Object.keys(repacked).sort(), ["module.json", "scripts/main.js"]);
+  });
+
+  test("root module.json wins over nested ones; same-level duplicates are rejected", () => {
+    const root = storage.inspectFoundryModuleZip(zipSync({ "module.json": manifest(good), "vendor/x/module.json": manifest(good) }));
+    assert.equal(root.ok && root.root, "");
+    const dup = storage.inspectFoundryModuleZip(zipSync({ "a/module.json": manifest(good), "b/module.json": manifest(good) }));
+    assert.equal(dup.ok, false);
+    assert.match(!dup.ok ? dup.errors[0]! : "", /more than one/);
+  });
+
+  test("rejects missing manifest, bad JSON, bad id and missing version", () => {
+    const cases: [Record<string, Uint8Array>, RegExp][] = [
+      [{ "readme.md": strToU8("hi") }, /No module.json/],
+      [{ "module.json": strToU8("{ nope") }, /not valid JSON/],
+      [{ "module.json": manifest({ ...good, id: "My_Module" }) }, /lower-case/],
+      [{ "module.json": manifest({ ...good, version: "" }) }, /version/],
+    ];
+    for (const [files, re] of cases) {
+      const r = storage.inspectFoundryModuleZip(zipSync(files));
+      assert.equal(r.ok, false);
+      assert.match(!r.ok ? r.errors.join(" ") : "", re);
+    }
+    assert.equal(storage.inspectFoundryModuleZip(strToU8("not a zip")).ok, false);
+  });
+
+  test("compares versions like Foundry", () => {
+    assert.equal(storage.isNewerVersion("1.10.0", "1.9.9"), true);
+    assert.equal(storage.isNewerVersion("1.2.0", "1.2.0"), false);
+    assert.equal(storage.isNewerVersion("1.2", "1.2.1"), false);
+    assert.equal(storage.isNewerVersion("2.0.0", "1.99.0"), true);
   });
 });

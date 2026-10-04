@@ -41,6 +41,11 @@ setVar("ADMIN_PASSWORD_HASH", hashPassword(password));
 // A plain ADMIN_PASSWORD would be ignored in favour of the hash; drop it to avoid confusion.
 lines = lines.filter((l) => !/^\s*ADMIN_PASSWORD=/.test(l));
 if (!has("SESSION_SECRET")) setVar("SESSION_SECRET", randomBytes(48).toString("base64url"));
+if (!has("PUBLIC_URL")) {
+  const answer = (await ask("Public URL of the site, e.g. https://code.example.com (Enter to skip): ")).trim().replace(/\/+$/, "");
+  if (/^https?:\/\/[^\s/]+$/.test(answer)) setVar("PUBLIC_URL", answer);
+  else if (answer) console.error("  Ignored — expected something like https://code.example.com");
+}
 if (!lines.some((l) => l.includes("DATA_DIR"))) {
   lines.push(
     "",

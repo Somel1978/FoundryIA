@@ -11,3 +11,20 @@ function intEnv(name: string, fallback: number): number {
  * at or below your plan's limit when serving through a tunnel.
  */
 export const MAX_UPLOAD_BYTES = intEnv("MAX_UPLOAD_MB", 100) * 1024 * 1024;
+
+/**
+ * Public address of the site, e.g. "https://code.example.com". Used for links
+ * that leave the site and must never change, such as Foundry VTT manifest
+ * URLs (installed modules remember them for update checks). Falls back to the
+ * Host / X-Forwarded-Proto headers that Cloudflare Tunnel forwards.
+ */
+export function configuredPublicUrl(): string | null {
+  const raw = process.env.PUBLIC_URL?.trim().replace(/\/+$/, "");
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
+  } catch {
+    return null;
+  }
+}

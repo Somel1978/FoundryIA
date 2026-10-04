@@ -11,9 +11,15 @@ function tooLarge(files: File[], maxBytes: number): string | null {
   return `This upload is ${mb(total)}; the limit is ${mb(maxBytes)} (Cloudflare caps request size).`;
 }
 
-async function send(url: string, fd: FormData): Promise<string | null> {
+type UploadNote = { tone: "ok" | "warn"; text: string };
+
+async function send(url: string, fd: FormData, onNotes?: (notes: UploadNote[]) => void): Promise<string | null> {
   const res = await fetch(url, { method: "POST", body: fd });
-  if (res.ok) return null;
+  if (res.ok) {
+    const data = (await res.json().catch(() => null)) as { notes?: UploadNote[] } | null;
+    onNotes?.(data?.notes ?? []);
+    return null;
+  }
   if (res.status === 413) return "Upload too large for the server or Cloudflare limit.";
   const data = (await res.json().catch(() => null)) as { error?: string } | null;
   return data?.error ?? `Upload failed (${res.status})`;
@@ -118,6 +124,7 @@ export function CodeUploader({ projectId, maxBytes }: { projectId: string; maxBy
 export function AssetUploader({ releaseId, maxBytes }: { releaseId: string; maxBytes: number }) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
+  const [notes, setNotes] = useState<UploadNote[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -134,7 +141,8 @@ export function AssetUploader({ releaseId, maxBytes }: { releaseId: string; maxB
     const fd = new FormData();
     for (const f of files) fd.append("files", f);
     setBusy(true);
-    const err = await send(`/api/admin/releases/${releaseId}/assets`, fd);
+    setNotes([]);
+    const err = await send(`/api/admin/releases/${releaseId}/assets`, fd, setNotes);
     setBusy(false);
     if (err) return setError(err);
     formRef.current?.reset();
@@ -143,12 +151,24 @@ export function AssetUploader({ releaseId, maxBytes }: { releaseId: string; maxB
   }
 
   return (
-    <form ref={formRef} onSubmit={onSubmit} className="flex flex-wrap items-center gap-3">
-      <input name="files" type="file" multiple className="input max-w-md" />
-      <button type="submit" className="btn btn-primary" disabled={busy}>
-        {busy ? "Uploading…" : "Upload"}
-      </button>
-      <Status error={error} success={success} />
+    <form ref={formRef} onSubmit={onSubmit} className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <input name="files" type="file" multiple className="input max-w-md" />
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          {busy ? "Uploading…" : "Upload"}
+        </button>
+        <Status error={error} success={success} />
+      </div>
+      {notes.length > 0 && (
+        <ul className="space-y-1 text-sm">
+          {notes.map((n, i) => (
+            <li key={i} className={n.tone === "ok" ? "text-emerald-600 dark:text-emerald-400" : "text-amber-700 dark:text-amber-300"}>
+              {n.tone === "ok" ? "✓ " : "⚠ "}
+              {n.text}
+            </li>
+          ))}
+        </ul>
+      )}
     </form>
   );
 }

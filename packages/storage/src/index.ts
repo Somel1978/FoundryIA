@@ -1,4 +1,4 @@
-import { createReadStream, existsSync } from "node:fs";
+import { createReadStream, existsSync, statSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -9,6 +9,14 @@ import { assertSafeId, normalizeRelativePath, resolveInside } from "./paths";
 
 export { guessContentType, isBinary } from "./files";
 export { normalizeRelativePath, UnsafePathError } from "./paths";
+export {
+  FOUNDRY_ID_PATTERN,
+  inspectFoundryModuleZip,
+  repackFoundryModule,
+  isNewerVersion,
+  type FoundryInspection,
+  type FoundryModuleManifest,
+} from "./foundry";
 export { deleteMedia, mediaSize, mediaStream, saveMedia, sniffMedia, type SniffedMedia } from "./media";
 
 export const LIMITS = {
@@ -236,6 +244,33 @@ export function releaseAssetWebStream(assetId: string): ReadableStream<Uint8Arra
   return Readable.toWeb(createReadStream(p)) as ReadableStream<Uint8Array>;
 }
 
+export async function readReleaseAsset(assetId: string): Promise<Uint8Array | null> {
+  const p = releaseAssetPath(assetId);
+  if (!existsSync(p)) return null;
+  return new Uint8Array(await readFile(p));
+}
+
+/** Repacked Foundry module zip derived from a release asset (see repackFoundryModule). */
+function releasePackagePath(assetId: string): string {
+  return `${releaseAssetPath(assetId)}.module.zip`;
+}
+
+export async function saveReleasePackage(assetId: string, data: Uint8Array): Promise<void> {
+  await mkdir(releasesRoot(), { recursive: true });
+  await writeFile(releasePackagePath(assetId), data);
+}
+
+export function releasePackageFile(assetId: string): { size: number; stream: ReadableStream<Uint8Array> } | null {
+  const p = releasePackagePath(assetId);
+  if (!existsSync(p)) return null;
+  return { size: statSync(p).size, stream: Readable.toWeb(createReadStream(p)) as ReadableStream<Uint8Array> };
+}
+
+export async function deleteReleasePackage(assetId: string): Promise<void> {
+  await rm(releasePackagePath(assetId), { force: true });
+}
+
 export async function deleteReleaseAsset(assetId: string): Promise<void> {
+  await rm(releasePackagePath(assetId), { force: true });
   await rm(releaseAssetPath(assetId), { force: true });
 }

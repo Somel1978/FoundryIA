@@ -25,6 +25,7 @@ import {
 import { deleteMedia, deleteReleaseAsset, deleteSnapshot, deriveSnapshot, readSnapshotFile } from "@foundry/storage";
 import { requireAdmin } from "../auth";
 import { parseEmbed } from "../embed";
+import { attachPackage, detachPackage } from "../foundry";
 import { slugify } from "../format";
 import { FormError, handleForm, readString, type FormState } from "../forms";
 
@@ -293,8 +294,28 @@ export async function deleteRelease(releaseId: string): Promise<void> {
 
 export async function removeReleaseAsset(assetId: string): Promise<void> {
   await requireAdmin();
-  getDb().delete(releaseAssets).where(eq(releaseAssets.id, assetId)).run();
+  const db = getDb();
+  const asset = db.select().from(releaseAssets).where(eq(releaseAssets.id, assetId)).get();
+  if (!asset) return;
+  const release = db.select().from(releases).where(eq(releases.id, asset.releaseId)).get();
+  if (release?.packageAssetId === assetId) await detachPackage(release.id);
+  db.delete(releaseAssets).where(eq(releaseAssets.id, assetId)).run();
   await deleteReleaseAsset(assetId);
+  refreshAll();
+}
+
+/** Makes a zip asset the release's Foundry VTT module package (reads its module.json). */
+export async function useAsFoundryPackage(releaseId: string, assetId: string, _prev: FormState): Promise<FormState> {
+  await requireAdmin();
+  const result = await attachPackage(releaseId, assetId);
+  refreshAll();
+  if (!result.ok) return { error: result.errors.join(" ") };
+  return { success: result.root ? `Foundry module set (from ${result.root}).` : "Foundry module package set." };
+}
+
+export async function removeFoundryPackage(releaseId: string): Promise<void> {
+  await requireAdmin();
+  await detachPackage(releaseId);
   refreshAll();
 }
 

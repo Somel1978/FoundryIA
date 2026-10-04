@@ -1,8 +1,11 @@
-import { Download, FileArchive, Package } from "lucide-react";
+import { Dices, Download, FileArchive, Package } from "lucide-react";
+import { headers } from "next/headers";
 import { and, desc, eq, getDb, releases } from "@foundry/db";
+import { CopyField } from "@/components/copy-field";
 import { Markdown } from "@/components/markdown";
 import { Badge, EmptyState } from "@/components/ui";
 import { releaseDownloadTotals } from "@/lib/downloads";
+import { compatibilityLabel, parseStoredManifest, publicOrigin, versionManifestUrl } from "@/lib/foundry";
 import { downloadsLabel, formatBytes, formatDate } from "@/lib/format";
 import { getViewableProject } from "@/lib/projects";
 
@@ -15,6 +18,7 @@ export default async function ReleasesPage({ params }: PageProps<"/p/[slug]/rele
   }).sync();
 
   const totals = releaseDownloadTotals(project.id);
+  const origin = publicOrigin(await headers());
   if (list.length === 0) return <EmptyState title="No releases yet" icon={Package} />;
 
   return (
@@ -37,6 +41,27 @@ export default async function ReleasesPage({ params }: PageProps<"/p/[slug]/rele
             )}
           </div>
           {release.notes && <Markdown>{release.notes}</Markdown>}
+          {(() => {
+            const manifest = parseStoredManifest(release);
+            if (!manifest) return null;
+            const compat = compatibilityLabel(manifest);
+            return (
+              <div className="mt-6 rounded-xl border border-accent/25 bg-accent/5 p-4">
+                <p className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+                  <Dices className="size-4 text-accent" />
+                  <span className="font-medium">Foundry VTT module</span>
+                  <span className="font-mono text-muted">
+                    {manifest.id} v{manifest.version}
+                  </span>
+                  {compat && <Badge color="violet">{compat}</Badge>}
+                </p>
+                <CopyField value={versionManifestUrl(origin, project.slug, release.tag)} label="Copy link" />
+                <p className="hint">
+                  Installs this exact version. To always get the latest, use “Install in Foundry VTT” at the top.
+                </p>
+              </div>
+            );
+          })()}
           <div className="mt-6">
             <h3 className="mb-2 text-sm font-medium text-muted">Assets</h3>
             {release.assets.length === 0 ? (
@@ -51,6 +76,7 @@ export default async function ReleasesPage({ params }: PageProps<"/p/[slug]/rele
                     >
                       <FileArchive className="size-4 shrink-0 text-accent" />
                       <span className="flex-1 truncate font-mono group-hover:text-accent">{asset.filename}</span>
+                      {asset.id === release.packageAssetId && <Badge color="violet">Foundry module</Badge>}
                       <span className="shrink-0 text-xs text-muted">
                         {formatBytes(asset.size)} · {downloadsLabel(asset.downloadCount)}
                       </span>

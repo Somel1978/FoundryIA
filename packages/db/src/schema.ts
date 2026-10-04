@@ -68,6 +68,18 @@ export const releases = sqliteTable(
     notes: text("notes").notNull().default(""),
     published: integer("published", { mode: "boolean" }).notNull().default(false),
     publishedAt: integer("published_at", { mode: "timestamp_ms" }),
+    /** The release_assets row holding the Foundry VTT module zip, if any. */
+    packageAssetId: text("package_asset_id"),
+    /** module.json exactly as found at the root of that zip. */
+    packageManifest: text("package_manifest"),
+    /** Copied from module.json for lookups and update-order checks. */
+    packageId: text("package_id"),
+    packageVersion: text("package_version"),
+    /**
+     * Folder inside the zip that holds module.json ("" = zip root). When set,
+     * Foundry is served a repacked zip of just that folder.
+     */
+    packageRoot: text("package_root"),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("releases_project_tag_idx").on(t.projectId, t.tag)],
