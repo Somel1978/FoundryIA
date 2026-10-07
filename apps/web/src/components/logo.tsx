@@ -26,7 +26,13 @@ export function LogoMark({ className = "size-8" }: { className?: string }) {
 export function Wordmark() {
   return (
     <span className="font-display text-[1.05rem] font-semibold tracking-tight">
-      FoundryVTT<span className="text-gradient">AI</span>
+      <span className="hidden sm:inline">
+        Modules for <span className="text-gradient">Virtual Tabletops</span>
+      </span>
+      {/* Short form keeps the header on one line on phones. */}
+      <span className="sm:hidden">
+        VTT <span className="text-gradient">Modules</span>
+      </span>
     </span>
   );
 }
