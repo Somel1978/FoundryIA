@@ -1,4 +1,4 @@
-/** FoundryVTTAI brand mark: a d20-style hexagon forged in violet → ember. */
+/** Modules for Virtual Tabletops brand mark: a d20-style hexagon forged in violet → ember. */
 export function LogoMark({ className = "size-8" }: { className?: string }) {
   return (
     <svg viewBox="0 0 32 32" className={className} aria-hidden>

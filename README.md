@@ -1,6 +1,6 @@
-# FoundryVTTAI
+# Modules for Virtual Tabletops
 
-The self-hosted home for FoundryVTTAI's code projects.
+The self-hosted home for code projects building modules for virtual tabletops.
 
 **Public site** — visitors can browse your public projects, read the code with syntax highlighting,
 download the source, suggest issues, propose fixes by editing a file in the browser, and download
@@ -210,11 +210,11 @@ Settings live in `ecosystem.config.cjs`. `PORT` is read when you run `pm2:start`
 
 ### Alternative: systemd
 
-Example systemd unit (`/etc/systemd/system/foundryvttai.service`):
+Example systemd unit (`/etc/systemd/system/vtt-modules.service`):
 
 ```ini
 [Unit]
-Description=FoundryVTTAI
+Description=Modules for Virtual Tabletops
 After=network.target
 
 [Service]

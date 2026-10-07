@@ -1,4 +1,4 @@
-// PM2 process file for FoundryVTTAI.
+// PM2 process file for Modules for Virtual Tabletops.
 //
 //   pnpm build            # build first (and after every update)
 //   pnpm pm2:start        # start / keep running in the background
@@ -16,7 +16,7 @@ const root = __dirname;
 module.exports = {
   apps: [
     {
-      name: "foundryvttai",
+      name: "vtt-modules",
       cwd: path.join(root, "apps/web"),
       script: path.join(root, "apps/web/node_modules/next/dist/bin/next"),
       args: "start --hostname 0.0.0.0",

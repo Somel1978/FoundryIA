@@ -17,7 +17,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/admin/logi
       <div className="mb-8 flex flex-col items-center text-center">
         <LogoMark className="mb-4 size-14 drop-shadow-[0_8px_24px_var(--glow)]" />
         <h1 className="text-2xl font-semibold">Welcome back</h1>
-        <p className="mt-1 text-sm text-muted">Sign in to manage FoundryVTTAI</p>
+        <p className="mt-1 text-sm text-muted">Sign in to manage Modules for Virtual Tabletops</p>
       </div>
       {problems.length > 0 ? (
         <div className="card space-y-3 p-6 text-sm">
