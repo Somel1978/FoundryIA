@@ -38,6 +38,34 @@ public site. Agents read it with access level "All projects + dev code" (code: "
 5. **Include a README** saying what the dev code is for, the release it matches (e.g. "for 0.0.0.6"),
    and how to run setup and tests. Put the same version in the upload's description.
 
+## Creating a dev environment for a module that has none
+Goal: any new chat or machine restores it with get_dev_download, runs the tests against Foundry, and
+rebuilds the release that is live on the site.
+1. **Look first.** list_shared_packages (reuse them: link, never copy), get_project for this module
+   (live release and public code), and the dev code of a module that already has one (list_projects
+   shows devCode; easy-encounters is a complete example) as the model to follow.
+2. **Layout** (recommended for new ones; existing layouts can stay):
+     <project-slug>/
+       dev.json, README.md
+       module/    the module's working source with its git history (.git): what you edit
+       harness/   this module's test suites; links into shared packages for the generic harness
+       tools/     release build, audits
+3. **Minimum contents.**
+   - setup: installs what's needed (pip, npm, browsers) and fails clearly if FOUNDRY_ROOT is missing.
+   - test: unit tests plus at least one smoke suite that loads the module in the harness against
+     Foundry and checks it starts without errors.
+   - release: a script that builds the release zip from module/; its file list and module.json must
+     match the live release (compare with list_zip_contents).
+4. **Generic harness code** (Foundry boot, browser driving, test runner) belongs in a shared package.
+   If none exists yet, make one, with original location /home/claude/shared/<name>, link to it, and
+   tell the user to upload it before the module's dev code.
+5. **If the source you have differs from the live public code**, say so and ask which is right
+   before packaging; never pick one silently.
+6. **Verify before handing over:** unzip into a different folder, point FOUNDRY_ROOT at a different
+   path to the same install, run setup and test from there, and rebuild the release.
+7. **Package and hand over:** \`zip -ry\`, the version in the README and the upload description, and
+   tell the user where each zip goes (shared packages first).
+
 ## Using someone's dev code
 Call get_dev_download: it returns short-lived .zip links (project + the shared packages its links use)
 and a bash script that unpacks them and re-points links. Set the variables from dev.json first, e.g.
