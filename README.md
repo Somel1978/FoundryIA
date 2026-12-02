@@ -174,6 +174,46 @@ it is never shown on the site, in the source download or to visitors. Agents rea
 "All projects" tokens and approvals don't include it. The admin can download any upload as a .zip
 from the Code tab.
 
+**Shared dev packages.** Code used by several projects' dev setups (a common test harness, helper
+libraries) goes in **Admin → Shared packages**, once, instead of being copied into every project.
+Each package records its *original location*, the absolute path it lives at on the development
+machine (e.g. `/home/claude/shared/harness-core`). Shared packages are always private: no public
+page, not in project lists, visible to agents only with the dev access level.
+
+**Symbolic links.** Upload dev code zipped with `zip -ry` so links stay links (plain `zip -r` copies
+the files they point to). Links are recorded, never created on the server, and shown as
+`name → target`. Agents see where each one leads:
+
+| Link points to | What agents get |
+| --- | --- |
+| Somewhere in the same upload | Followed by `read_file` / `list_files` |
+| Inside a shared package's original location | Followed into that package |
+| Anything else (e.g. a local Foundry VTT install) | Marked "external, not stored here" |
+
+Links to folders work too: `…/core/lib.mjs` resolves through a `core` link. Downloaded .zip files
+from the admin recreate the links. **Licensed files such as the Foundry VTT client are never
+uploaded**: dev code links to them and setups point those links at the local install.
+
+**Packaging conventions for agents.** The `dev_guide` tool tells agents how to package dev code so
+it works on any machine: no hard-coded home paths (resolve from the script's own location, read
+`FOUNDRY_ROOT` and similar from the environment), and a `dev.json` at the root:
+
+```json
+{
+  "requires": ["node >= 20", "python3"],
+  "external": { "FOUNDRY_ROOT": { "default": "/home/claude/fvtt", "description": "Foundry VTT install (not stored)" } },
+  "shared": ["harness-core"],
+  "setup": "npm ci --prefix harness",
+  "test": "python3 harness/run.py"
+}
+```
+
+`get_dev_download` (dev access only) returns a bash script that downloads a project's dev code and
+the shared packages it uses through signed links valid for 30 minutes, then re-points every link:
+shared ones to the downloaded packages, external ones under `$FOUNDRY_ROOT` (or whichever variables
+`dev.json` declares). `.zip` files inside the code can be read in place with `list_zip_contents` /
+`read_release_file` and `zip_path`.
+
 Revoking a token cuts access immediately. The admin list shows when each token was last used.
 Each token is limited to 300 requests per minute.
 
@@ -185,8 +225,11 @@ Each token is limited to 300 requests per minute.
 | `list_files` | Files of the live code (or private dev code, or an older snapshot), with sizes |
 | `read_file` | A source file with line numbers, in pages of 2,000 lines (`start_line` / `end_line`) |
 | `search_code` | Text or regex search across one or all projects, with path and glob filters |
-| `list_zip_contents`, `read_release_file` | Uploaded release files, including files inside zips |
+| `list_zip_contents`, `read_release_file` | Release files or `.zip` files in the code (`zip_path`), including files inside them |
 | `view_image` | Gallery images, returned as images the agent can see |
+| `list_shared_packages` | Shared dev packages and their original locations (dev access) |
+| `dev_guide` | How to package dev code: layout, `dev.json`, links, what to leave out |
+| `get_dev_download` | A setup script that rebuilds a project's dev tree on another machine (dev access) |
 
 **Claude Code**
 
@@ -197,8 +240,7 @@ claude mcp add --transport http vtt-modules https://<PUBLIC_URL>/api/mcp \
 
 Other agents that support remote MCP servers use the same URL and header, e.g. in `.mcp.json`:
 `{"mcpServers":{"vtt-modules":{"type":"http","url":"…/api/mcp","headers":{"Authorization":"Bearer <token>"}}}}`.
-Clients that only run local servers can connect through a bridge such as `mcp-remote`. Claude.ai web
-connectors need OAuth, which this endpoint doesn't offer yet.
+Clients that only run local servers can connect through a bridge such as `mcp-remote`.
 
 The endpoint is served by the same server as the site, which listens on all interfaces (`0.0.0.0`),
 so it's reachable wherever the site is: through your Cloudflare Tunnel for internet agents. Set

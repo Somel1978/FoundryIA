@@ -29,7 +29,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/proje
   const message = String(fd.get("message") ?? "").trim().slice(0, 500) || "Code upload";
   const makeCurrent = fd.get("makeCurrent") !== "false";
   // "dev": private development code, never shown on the public site.
-  const channel = fd.get("channel") === "dev" ? "dev" : "public";
+  const channel = fd.get("channel") === "dev" || project.kind === "shared" ? "dev" : "public";
   const archive = fd.get("archive");
   const files = fd.getAll("files").filter((f): f is File => f instanceof File);
   const paths = fd.getAll("paths").map(String);

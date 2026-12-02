@@ -15,7 +15,7 @@ function countBy<T extends string>(rows: { k: T; n: number }[]) {
 
 export default function AdminDashboard() {
   const db = getDb();
-  const list = db.select().from(projects).orderBy(desc(projects.updatedAt)).all();
+  const list = db.select().from(projects).where(eq(projects.kind, "project")).orderBy(desc(projects.updatedAt)).all();
   const pendingFixes = countBy(
     db
       .select({ k: fixSuggestions.projectId, n: count() })

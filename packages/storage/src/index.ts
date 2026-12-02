@@ -5,9 +5,11 @@ import { Readable } from "node:stream";
 import { unzipSync, zipSync, type Zippable } from "fflate";
 import { dataDir } from "@foundry/env";
 import { isBinary, isIgnoredPath } from "./files";
+import { SYMLINK_ZIP_OPTIONS, zipSymlinkNames, type SnapshotLink } from "./links";
 import { assertSafeId, normalizeRelativePath, resolveInside } from "./paths";
 
 export { guessContentType, isBinary } from "./files";
+export { isInternalTarget, resolveInternalTarget, zipSymlinkNames, type SnapshotLink } from "./links";
 export { normalizeRelativePath, UnsafePathError } from "./paths";
 export {
   FOUNDRY_ID_PATTERN,
@@ -55,22 +57,43 @@ export interface WriteResult {
  * If every file sits under one top-level folder (typical for "Download ZIP"
  * archives, e.g. `my-repo-main/...`), drop that folder.
  */
-function stripCommonRoot(files: InputFile[]): InputFile[] {
-  if (files.length === 0) return files;
-  const first = files[0]!.path.split("/");
-  if (first.length < 2) return files;
+function commonRoot(paths: string[]): string | null {
+  if (paths.length === 0) return null;
+  const first = paths[0]!.split("/");
+  if (first.length < 2) return null;
   const root = first[0]!;
-  if (!files.every((f) => f.path.startsWith(root + "/"))) return files;
-  return files.map((f) => ({ ...f, path: f.path.slice(root.length + 1) }));
+  return paths.every((p) => p.startsWith(root + "/")) ? root : null;
+}
+
+const linksFile = (snapshotId: string) => `${snapshotDir(snapshotId)}.links.json`;
+
+/** The symbolic links recorded for a snapshot (path → target), sorted by path. */
+export async function readSnapshotLinks(snapshotId: string): Promise<SnapshotLink[]> {
+  const file = linksFile(snapshotId);
+  if (!existsSync(file)) return [];
+  const data = JSON.parse(await readFile(file, "utf8")) as Record<string, string>;
+  return Object.entries(data)
+    .map(([p, target]) => ({ path: p, target }))
+    .sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /** Writes a full source tree into a (new) snapshot directory. */
-export async function writeSnapshot(snapshotId: string, input: InputFile[]): Promise<WriteResult> {
-  const files = stripCommonRoot(
-    input
-      .map((f) => ({ ...f, path: normalizeRelativePath(f.path) }))
-      .filter((f) => f.path !== "" && !isIgnoredPath(f.path)),
-  );
+export async function writeSnapshot(
+  snapshotId: string,
+  input: InputFile[],
+  inputLinks: SnapshotLink[] = [],
+): Promise<WriteResult> {
+  let files = input
+    .map((f) => ({ ...f, path: normalizeRelativePath(f.path) }))
+    .filter((f) => f.path !== "" && !isIgnoredPath(f.path));
+  let links = inputLinks
+    .map((l) => ({ path: normalizeRelativePath(l.path), target: l.target.slice(0, 4096) }))
+    .filter((l) => l.path !== "" && !isIgnoredPath(l.path));
+  const root = commonRoot([...files, ...links].map((x) => x.path));
+  if (root) {
+    files = files.map((f) => ({ ...f, path: f.path.slice(root.length + 1) }));
+    links = links.map((l) => ({ ...l, path: l.path.slice(root.length + 1) }));
+  }
   if (files.length > LIMITS.maxFiles) {
     throw new StorageLimitError(`Too many files (${files.length} > ${LIMITS.maxFiles})`);
   }
@@ -79,12 +102,17 @@ export async function writeSnapshot(snapshotId: string, input: InputFile[]): Pro
     throw new StorageLimitError("Upload exceeds the maximum snapshot size");
   }
 
-  const root = snapshotDir(snapshotId);
-  await mkdir(root, { recursive: true });
+  const dir = snapshotDir(snapshotId);
+  await mkdir(dir, { recursive: true });
   for (const file of files) {
-    const target = resolveInside(root, file.path);
+    const target = resolveInside(dir, file.path);
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, file.data);
+  }
+  if (links.length > 0) {
+    // Record links (never create them); make their folders so listings show them.
+    for (const link of links) await mkdir(path.dirname(resolveInside(dir, link.path)), { recursive: true });
+    await writeFile(linksFile(snapshotId), JSON.stringify(Object.fromEntries(links.map((l) => [l.path, l.target])), null, 1));
   }
   return { fileCount: files.length, totalBytes };
 }
@@ -104,10 +132,15 @@ export async function writeSnapshotFromZip(snapshotId: string, zip: Uint8Array):
       return !entry.name.endsWith("/");
     },
   });
-  return writeSnapshot(
-    snapshotId,
-    Object.entries(entries).map(([p, data]) => ({ path: p, data })),
-  );
+  const linkNames = zipSymlinkNames(zip);
+  const decoder = new TextDecoder();
+  const files: InputFile[] = [];
+  const links: SnapshotLink[] = [];
+  for (const [p, data] of Object.entries(entries)) {
+    if (linkNames.has(p)) links.push({ path: p, target: decoder.decode(data) });
+    else files.push({ path: p, data });
+  }
+  return writeSnapshot(snapshotId, files, links);
 }
 
 /** Creates a new snapshot as a copy of another one with some files replaced. */
@@ -120,6 +153,7 @@ export async function deriveSnapshot(
   const to = snapshotDir(toSnapshotId);
   if (existsSync(from)) await cp(from, to, { recursive: true });
   else await mkdir(to, { recursive: true });
+  if (existsSync(linksFile(fromSnapshotId))) await cp(linksFile(fromSnapshotId), linksFile(toSnapshotId));
   for (const change of changes) {
     const target = resolveInside(to, change.path);
     await mkdir(path.dirname(target), { recursive: true });
@@ -156,13 +190,16 @@ export async function snapshotStats(snapshotId: string): Promise<WriteResult> {
 export interface TreeEntry {
   name: string;
   path: string;
-  type: "file" | "dir";
+  type: "file" | "dir" | "link";
   size: number;
+  /** Link target, for type "link". */
+  target?: string;
 }
 
 export type PathInfo =
   | { type: "dir"; path: string; entries: TreeEntry[] }
   | { type: "file"; path: string; size: number }
+  | { type: "link"; path: string; target: string }
   | null;
 
 /** Describes what lives at `relPath` within a snapshot. */
@@ -170,6 +207,9 @@ export async function statPath(snapshotId: string, relPath: string): Promise<Pat
   const root = snapshotDir(snapshotId);
   const clean = normalizeRelativePath(relPath);
   const full = resolveInside(root, clean);
+  const links = await readSnapshotLinks(snapshotId);
+  const link = links.find((l) => l.path === clean);
+  if (link) return { type: "link", path: clean, target: link.target };
   if (!existsSync(full)) return null;
   const s = await stat(full);
   if (s.isFile()) return { type: "file", path: clean, size: s.size };
@@ -182,7 +222,14 @@ export async function statPath(snapshotId: string, relPath: string): Promise<Pat
     const size = entry.isFile() ? (await stat(path.join(full, entry.name))).size : 0;
     entries.push({ name: entry.name, path: childPath, type: entry.isDirectory() ? "dir" : "file", size });
   }
-  entries.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === "dir" ? -1 : 1));
+  const prefix = clean ? `${clean}/` : "";
+  for (const l of links) {
+    if (l.path.startsWith(prefix) && !l.path.slice(prefix.length).includes("/")) {
+      entries.push({ name: l.path.slice(prefix.length), path: l.path, type: "link", size: 0, target: l.target });
+    }
+  }
+  const order = { dir: 0, link: 1, file: 2 } as const;
+  entries.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : order[a.type] - order[b.type]));
   return { type: "dir", path: clean, entries };
 }
 
@@ -220,10 +267,15 @@ export async function zipSnapshot(snapshotId: string, rootFolder: string): Promi
   for (const rel of await listAllFiles(snapshotId)) {
     tree[`${rootFolder}/${rel}`] = new Uint8Array(await readFile(path.join(root, rel)));
   }
+  // Links come back as real symbolic links when unpacked on Unix.
+  for (const link of await readSnapshotLinks(snapshotId)) {
+    tree[`${rootFolder}/${link.path}`] = [new TextEncoder().encode(link.target), SYMLINK_ZIP_OPTIONS];
+  }
   return zipSync(tree, { level: 6 });
 }
 
 export async function deleteSnapshot(snapshotId: string): Promise<void> {
+  await rm(linksFile(snapshotId), { force: true });
   await rm(snapshotDir(snapshotId), { recursive: true, force: true });
 }
 

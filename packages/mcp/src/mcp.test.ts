@@ -16,8 +16,14 @@ const mcp = await import("./index");
 
 type ToolResult = { isError?: boolean; content: { type: string; text?: string; data?: string; mimeType?: string }[] };
 
+const downloads = path.join(tmp, "downloads");
 async function connect(scope: "public" | "all" | "dev") {
-  const server = mcp.createFoundryMcpServer({ scope, origin: "https://code.example.com" });
+  const server = mcp.createFoundryMcpServer({
+    scope,
+    origin: "https://code.example.com",
+    // Tests serve the zips from disk; the site uses signed HTTPS links.
+    downloadUrl: (snapshotId, name) => `file://${downloads}/${snapshotId}--${name}.zip`,
+  });
   const client = new Client({ name: "test", version: "1.0.0" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(a), client.connect(b)]);
@@ -50,7 +56,20 @@ before(async () => {
   await storage.writeSnapshot(dev.id, [
     { path: "harness/run-tests.mjs", data: strToU8("// dev harness\nexport const DEV_ONLY_MARKER = 'harness-ok';\n") },
     { path: "DEV.md", data: strToU8("# Dev tooling\n") },
+    { path: "dev.json", data: strToU8(JSON.stringify({ external: { FOUNDRY_ROOT: { default: "/home/claude/fvtt-src/x/foundryvtt", description: "Foundry install" } } })) },
+    { path: "pkg/old.zip", data: zipSync({ "inside/notes.txt": strToU8("zip line 1\nzip line 2\n") }) },
+  ], [
+    { path: "harness/www/local.mjs", target: "../run-tests.mjs" },
+    { path: "harness/www/scripts/foundry.mjs", target: "/home/claude/fvtt-src/x/foundryvtt/public/scripts/foundry.mjs" },
+    { path: "harness/www/core", target: "/home/claude/shared/harness-core/lib" },
   ]);
+  const shared = d.insert(db.projects).values({ slug: "harness-core", name: "Harness core", kind: "shared", visibility: "private", originPath: "/home/claude/shared/harness-core" }).returning().get();
+  const sharedSnap = d.insert(db.snapshots).values({ projectId: shared.id, channel: "dev", message: "core" }).returning().get();
+  await storage.writeSnapshot(sharedSnap.id, [
+    { path: "lib/core.mjs", data: strToU8("export const SHARED_CORE = 'from shared';\n") },
+    { path: "README.md", data: strToU8("# Harness core\n") },
+  ]);
+  d.update(db.projects).set({ devSnapshotId: sharedSnap.id }).where(db.eq(db.projects.id, shared.id)).run();
   d.update(db.projects).set({ currentSnapshotId: snap.id, devSnapshotId: dev.id }).where(db.eq(db.projects.id, pub.id)).run();
 
   const rel = d.insert(db.releases).values({ projectId: pub.id, tag: "v1.0.0", title: "First", published: true, publishedAt: new Date() }).returning().get();
@@ -73,11 +92,12 @@ before(async () => {
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 describe("public-scope token", () => {
-  test("exposes eight read-only tools", async () => {
+  test("exposes eleven read-only tools", async () => {
     const { client } = await connect("public");
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), [
-      "get_project", "list_files", "list_projects", "list_zip_contents", "read_file", "read_release_file", "search_code", "view_image",
+      "dev_guide", "get_dev_download", "get_project", "list_files", "list_projects", "list_shared_packages",
+      "list_zip_contents", "read_file", "read_release_file", "search_code", "view_image",
     ]);
     assert.ok(tools.every((t) => t.annotations?.readOnlyHint === true));
   });
@@ -203,6 +223,86 @@ describe("private dev code", () => {
     // Public code is still the default.
     assert.match((await textOf("read_file", { project: "stream-dock", path: "README.md" })).text, /Stream Dock/);
     assert.equal((await textOf("list_files", { project: "secret-tool", code: "dev" })).error, true); // no dev upload there
+  });
+});
+
+describe("links, shared packages, zips in code, setup", () => {
+  test("shared packages are only visible with dev access", async () => {
+    for (const scope of ["public", "all"] as const) {
+      const { textOf } = await connect(scope);
+      assert.doesNotMatch((await textOf("list_projects")).text, /harness-core/);
+      assert.equal((await textOf("get_project", { project: "harness-core" })).error, true);
+      assert.equal((await textOf("list_shared_packages")).error, true);
+    }
+    const { textOf } = await connect("dev");
+    assert.doesNotMatch((await textOf("list_projects")).text, /harness-core/);
+    const pkgs = JSON.parse((await textOf("list_shared_packages")).text);
+    assert.equal(pkgs[0].slug, "harness-core");
+    assert.equal(pkgs[0].originPath, "/home/claude/shared/harness-core");
+    assert.match((await textOf("read_file", { project: "harness-core", path: "lib/core.mjs" })).text, /SHARED_CORE/);
+    assert.match((await textOf("search_code", { query: "SHARED_CORE", code: "dev" })).text, /harness-core\/lib\/core\.mjs:1:/);
+  });
+
+  test("lists links and follows internal and shared ones", async () => {
+    const { textOf } = await connect("dev");
+    const list = (await textOf("list_files", { project: "stream-dock", code: "dev", path: "harness/www" })).text;
+    assert.match(list, /harness\/www\/local\.mjs → \.\.\/run-tests\.mjs\t\(link; internal: harness\/run-tests\.mjs\)/);
+    assert.match(list, /harness\/www\/core → \/home\/claude\/shared\/harness-core\/lib\t\(link; shared package "harness-core": lib\)/);
+    assert.match(list, /foundry\.mjs → \/home\/claude\/fvtt-src\/.*\(link; external, not stored here\)/);
+    const viaInternal = await textOf("read_file", { project: "stream-dock", code: "dev", path: "harness/www/local.mjs" });
+    assert.match(viaInternal.text, /via link harness\/www\/local\.mjs/);
+    assert.match(viaInternal.text, /DEV_ONLY_MARKER/);
+    const external = await textOf("read_file", { project: "stream-dock", code: "dev", path: "harness/www/scripts/foundry.mjs" });
+    assert.equal(external.error, true);
+    assert.match(external.text, /not stored here/);
+    // A link to a folder: files and folders under it are reachable too.
+    const viaFolder = await textOf("read_file", { project: "stream-dock", code: "dev", path: "harness/www/core/core.mjs" });
+    assert.equal(viaFolder.error, false);
+    assert.match(viaFolder.text, /harness-core\/lib\/core\.mjs \(via link harness\/www\/core\)/);
+    assert.match(viaFolder.text, /SHARED_CORE/);
+    const folder = await textOf("list_files", { project: "stream-dock", code: "dev", path: "harness/www/core" });
+    assert.match(folder.text, /lib\/core\.mjs/);
+    const underExternal = await textOf("read_file", { project: "stream-dock", code: "dev", path: "harness/www/scripts/foundry.mjs/x" });
+    assert.equal(underExternal.error, true);
+    // Climbing out of the shared package through the link is refused.
+    const traversal = await textOf("read_file", { project: "stream-dock", code: "dev", path: "harness/www/core/../../../../etc/passwd" });
+    assert.equal(traversal.error, true);
+  });
+
+  test("reads zips that are part of the code", async () => {
+    const { textOf } = await connect("dev");
+    assert.match((await textOf("list_zip_contents", { project: "stream-dock", code: "dev", zip_path: "pkg/old.zip" })).text, /inside\/notes\.txt/);
+    const r = await textOf("read_release_file", { project: "stream-dock", code: "dev", zip_path: "pkg/old.zip", path: "inside/notes.txt" });
+    assert.match(r.text, /^2\tzip line 2$/m);
+    assert.equal((await textOf("list_zip_contents", { project: "stream-dock" })).error, true);
+  });
+
+  test("get_dev_download's script rebuilds a working tree on another machine", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { mkdirSync, readlinkSync, readFileSync: rf, writeFileSync } = await import("node:fs");
+    mkdirSync(downloads, { recursive: true });
+    const pub = db.getDb().select().from(db.projects).where(db.eq(db.projects.slug, "stream-dock")).get()!;
+    const core = db.getDb().select().from(db.projects).where(db.eq(db.projects.slug, "harness-core")).get()!;
+    writeFileSync(path.join(downloads, `${pub.devSnapshotId}--stream-dock.zip`), await storage.zipSnapshot(pub.devSnapshotId!, "stream-dock"));
+    writeFileSync(path.join(downloads, `${core.devSnapshotId}--harness-core.zip`), await storage.zipSnapshot(core.devSnapshotId!, "harness-core"));
+
+    const { textOf } = await connect("dev");
+    assert.equal((await (await connect("all")).textOf("get_dev_download", { project: "stream-dock" })).error, true);
+    const out = (await textOf("get_dev_download", { project: "stream-dock" })).text;
+    assert.match(out, /Shared packages used: harness-core/);
+    assert.match(out, /set: FOUNDRY_ROOT \(default \/home\/claude\/fvtt-src\/x\/foundryvtt — Foundry install\)/);
+    const script = out.slice(out.indexOf("```bash\n") + 8, out.lastIndexOf("```"));
+    const scriptPath = path.join(tmp, "setup.sh");
+    writeFileSync(scriptPath, script);
+    const dest = path.join(tmp, "machine2");
+    execFileSync("bash", [scriptPath, dest], { env: { ...process.env, FOUNDRY_ROOT: "/opt/foundry v14" }, stdio: "pipe" });
+
+    const base = path.join(dest, "stream-dock");
+    assert.equal(readlinkSync(path.join(base, "harness/www/local.mjs")), "../run-tests.mjs");
+    assert.equal(readlinkSync(path.join(base, "harness/www/scripts/foundry.mjs")), "/opt/foundry v14/public/scripts/foundry.mjs");
+    assert.equal(readlinkSync(path.join(base, "harness/www/core")), path.join(dest, "shared/harness-core/lib"));
+    assert.match(rf(path.join(base, "harness/www/core/core.mjs"), "utf8"), /SHARED_CORE/); // the link resolves to real files
+    assert.match(rf(path.join(base, "harness/www/local.mjs"), "utf8"), /DEV_ONLY_MARKER/);
   });
 });
 

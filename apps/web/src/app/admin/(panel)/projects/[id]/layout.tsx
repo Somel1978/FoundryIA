@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ExternalLink } from "lucide-react";
 import { ProjectThumbnail } from "@/components/project-thumbnail";
 import { and, count, eq, fixSuggestions, getDb, issues } from "@foundry/db";
@@ -8,6 +9,7 @@ import { AdminProjectTabs } from "./admin-project-tabs";
 
 export default async function AdminProjectLayout({ children, params }: LayoutProps<"/admin/projects/[id]">) {
   const project = getProjectById((await params).id);
+  if (project.kind === "shared") redirect(`/admin/shared/${project.id}`);
   const db = getDb();
   const issueCount =
     db

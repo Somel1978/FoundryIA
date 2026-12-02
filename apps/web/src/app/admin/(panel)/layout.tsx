@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Bot, ExternalLink, LayoutDashboard, LogOut, Plus } from "lucide-react";
+import { Bot, ExternalLink, LayoutDashboard, LogOut, PackageOpen, Plus } from "lucide-react";
 import { asc, getDb, projects } from "@foundry/db";
 import { ProjectThumbnail } from "@/components/project-thumbnail";
 import { logout } from "@/lib/actions/auth";
@@ -7,11 +7,13 @@ import { requireAdmin } from "@/lib/auth";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   await requireAdmin();
-  const list = getDb()
-    .select({ id: projects.id, name: projects.name, thumbnailMediaId: projects.thumbnailMediaId })
+  const all = getDb()
+    .select({ id: projects.id, name: projects.name, thumbnailMediaId: projects.thumbnailMediaId, kind: projects.kind })
     .from(projects)
     .orderBy(asc(projects.name))
     .all();
+  const list = all.filter((p) => p.kind === "project");
+  const shared = all.filter((p) => p.kind === "shared");
 
   return (
     <div className="grid gap-8 lg:grid-cols-[15rem_1fr]">
@@ -51,6 +53,25 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               </nav>
             </>
           )}
+          <p className="flex items-center justify-between px-2 pt-4 pb-2 text-xs font-semibold tracking-wider text-muted uppercase">
+            Shared packages
+            <Link href="/admin/shared/new" className="text-accent normal-case" title="New shared package">
+              <Plus className="size-3.5" />
+            </Link>
+          </p>
+          <nav className="flex flex-col gap-0.5 text-sm">
+            {shared.length === 0 && <span className="px-2 text-xs text-muted">None yet</span>}
+            {shared.map((p) => (
+              <Link
+                key={p.id}
+                href={`/admin/shared/${p.id}`}
+                className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition hover:bg-surface-2"
+              >
+                <PackageOpen className="size-4 shrink-0 text-amber-500" />
+                <span className="truncate">{p.name}</span>
+              </Link>
+            ))}
+          </nav>
           <div className="mt-4 flex flex-col gap-0.5 border-t border-border pt-3 text-sm">
             <Link href="/" className="btn btn-ghost justify-start">
               <ExternalLink className="size-4" /> View site

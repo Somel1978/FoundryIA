@@ -21,6 +21,10 @@ export type IssueStatus = (typeof ISSUE_STATUS)[number];
 export const CODE_CHANNEL = ["public", "dev"] as const;
 export type CodeChannel = (typeof CODE_CHANNEL)[number];
 
+/** "project": a normal project. "shared": a private shared dev package (no public page, dev code only). */
+export const PROJECT_KIND = ["project", "shared"] as const;
+export type ProjectKind = (typeof PROJECT_KIND)[number];
+
 export const MEDIA_KIND = ["image", "video", "embed"] as const;
 export type MediaKind = (typeof MEDIA_KIND)[number];
 
@@ -38,6 +42,13 @@ export const projects = sqliteTable("projects", {
   currentSnapshotId: text("current_snapshot_id"),
   /** Live private dev-code snapshot (channel "dev"); never shown on the public site. */
   devSnapshotId: text("dev_snapshot_id"),
+  kind: text("kind", { enum: PROJECT_KIND }).notNull().default("project"),
+  /**
+   * Shared packages: the absolute path the package lived at where it was
+   * built (e.g. /home/claude/ref-pantheons-backup). Links in dev code that
+   * point under it resolve to this package.
+   */
+  originPath: text("origin_path"),
   /** Image shown as the project's card thumbnail / cover (a project_media id). */
   thumbnailMediaId: text("thumbnail_media_id"),
   createdAt: createdAt(),

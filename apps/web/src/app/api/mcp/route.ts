@@ -2,6 +2,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import type { ApiTokenScope } from "@foundry/db";
 import { createFoundryMcpServer, isPublicAccessEnabled, verifyAccessToken, verifyApiToken } from "@foundry/mcp";
 import { publicOrigin } from "@/lib/foundry";
+import { devDownloadUrl } from "@/lib/dev-download";
 import { oauthUrls } from "@/lib/oauth-config";
 import { rateLimit } from "@/lib/rate-limit";
 
@@ -64,7 +65,12 @@ async function handle(request: Request): Promise<Response> {
     return jsonRpcError(429, "Too many requests; slow down.", { "Retry-After": "60" });
   }
 
-  const server = createFoundryMcpServer({ scope: caller.scope, origin: publicOrigin(request.headers) });
+  const origin = publicOrigin(request.headers);
+  const server = createFoundryMcpServer({
+    scope: caller.scope,
+    origin,
+    downloadUrl: (snapshotId, name) => devDownloadUrl(origin, snapshotId, name),
+  });
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined, // stateless: every request stands alone
     enableJsonResponse: true, // plain JSON replies travel well through Cloudflare

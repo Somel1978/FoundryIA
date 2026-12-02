@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -186,5 +186,51 @@ describe("zip helpers", () => {
     assert.equal(new TextDecoder().decode(storage.readZipEntry(zip, "a/b.txt", 1000)!), "hello");
     assert.equal(storage.readZipEntry(zip, "nope.txt", 1000), null);
     assert.throws(() => storage.readZipEntry(zip, "big.bin", 1000), RangeError);
+  });
+});
+
+describe("symbolic links", () => {
+  test("zip -y uploads keep links as links (never written as files)", async () => {
+    // Made with Info-ZIP `zip -qry`: two absolute links (file + folder) and one relative link.
+    const zip = new Uint8Array(readFileSync(new URL("./fixtures/links-zip-y.zip", import.meta.url)));
+    assert.deepEqual([...storage.zipSymlinkNames(zip)].sort(), [
+      "pkg/harness/www/css",
+      "pkg/harness/www/scripts/foundry.mjs",
+      "pkg/harness/www/scripts/local.mjs",
+    ]);
+    const res = await storage.writeSnapshotFromZip("lnk1", zip);
+    assert.equal(res.fileCount, 1); // only harness/run.mjs is a real file
+    const links = await storage.readSnapshotLinks("lnk1");
+    assert.deepEqual(links, [
+      { path: "harness/www/css", target: "/home/claude/fvtt-src/x/foundryvtt/public/css" },
+      { path: "harness/www/scripts/foundry.mjs", target: "/home/claude/fvtt-src/x/foundryvtt/public/scripts/foundry.mjs" },
+      { path: "harness/www/scripts/local.mjs", target: "../../run.mjs" },
+    ]);
+    const dir = await storage.statPath("lnk1", "harness/www/scripts");
+    assert.equal(dir?.type, "dir");
+    assert.deepEqual(dir?.type === "dir" && dir.entries.map((e) => `${e.type}:${e.name}`), ["link:foundry.mjs", "link:local.mjs"]);
+    assert.deepEqual(await storage.statPath("lnk1", "harness/www/css"), { type: "link", path: "harness/www/css", target: "/home/claude/fvtt-src/x/foundryvtt/public/css" });
+    assert.equal(await storage.readSnapshotFile("lnk1", "harness/www/scripts/foundry.mjs"), null);
+  });
+
+  test("downloads recreate links and copies keep them", async () => {
+    const zip = await storage.zipSnapshot("lnk1", "out");
+    assert.deepEqual([...storage.zipSymlinkNames(zip)].sort(), ["out/harness/www/css", "out/harness/www/scripts/foundry.mjs", "out/harness/www/scripts/local.mjs"]);
+    await storage.deriveSnapshot("lnk1", "lnk2", []);
+    assert.equal((await storage.readSnapshotLinks("lnk2")).length, 3);
+    await storage.deleteSnapshot("lnk2");
+    assert.deepEqual(await storage.readSnapshotLinks("lnk2"), []);
+  });
+
+  test("classifies link targets", () => {
+    assert.equal(storage.isInternalTarget("a/b/link", "../c.txt"), true);
+    assert.equal(storage.resolveInternalTarget("a/b/link", "../c.txt"), "a/c.txt");
+    assert.equal(storage.isInternalTarget("a/link", "../../etc/passwd"), false);
+    assert.equal(storage.isInternalTarget("a/link", "/abs/path"), false);
+  });
+
+  test("zips without links still upload as before", () => {
+    assert.equal(storage.zipSymlinkNames(zipSync({ "a.txt": strToU8("x") })).size, 0);
+    assert.equal(storage.zipSymlinkNames(strToU8("not a zip")).size, 0);
   });
 });

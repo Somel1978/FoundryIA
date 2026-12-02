@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { notFound } from "next/navigation";
-import { desc, eq, getDb, projects, type Project } from "@foundry/db";
+import { and, desc, eq, getDb, projects, type Project } from "@foundry/db";
 import { isAdmin } from "./auth";
 
 /**
@@ -10,7 +10,7 @@ import { isAdmin } from "./auth";
  */
 export const findViewableProject = cache(async (slug: string): Promise<Project | null> => {
   const project = getDb().select().from(projects).where(eq(projects.slug, slug)).get();
-  if (!project) return null;
+  if (!project || project.kind === "shared") return null; // shared dev packages have no public page
   if (project.visibility !== "public" && !(await isAdmin())) return null;
   return project;
 });
@@ -25,7 +25,7 @@ export function listPublicProjects(): Project[] {
   return getDb()
     .select()
     .from(projects)
-    .where(eq(projects.visibility, "public"))
+    .where(and(eq(projects.visibility, "public"), eq(projects.kind, "project")))
     .orderBy(desc(projects.updatedAt))
     .all();
 }

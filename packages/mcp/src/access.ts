@@ -39,10 +39,30 @@ export class Access {
     return this.scope === "dev";
   }
 
+  /** Normal projects this token may read (shared packages are listed separately). */
   projects(): Project[] {
     const db = getDb();
-    const query = db.select().from(projects).orderBy(asc(projects.name));
-    return (this.all ? query : query.where(eq(projects.visibility, "public"))).all();
+    const where = this.all
+      ? eq(projects.kind, "project")
+      : and(eq(projects.kind, "project"), eq(projects.visibility, "public"));
+    return db.select().from(projects).where(where).orderBy(asc(projects.name)).all();
+  }
+
+  /** Private shared dev packages: dev access only. */
+  sharedPackages(): Project[] {
+    if (!this.dev) return [];
+    return getDb().select().from(projects).where(eq(projects.kind, "shared")).orderBy(asc(projects.name)).all();
+  }
+
+  /** The shared package whose original location contains an absolute link target. */
+  sharedPackageFor(target: string): { pkg: Project; rest: string } | null {
+    for (const pkg of this.sharedPackages()) {
+      const origin = pkg.originPath?.replace(/\/+$/, "");
+      if (origin && (target === origin || target.startsWith(`${origin}/`))) {
+        return { pkg, rest: target.slice(origin.length).replace(/^\/+/, "") };
+      }
+    }
+    return null;
   }
 
   /** Finds a project by slug (or id). */
@@ -52,7 +72,7 @@ export class Access {
       .from(projects)
       .where(or(eq(projects.slug, ref), eq(projects.id, ref)))
       .get();
-    if (!project || (!this.all && project.visibility !== "public")) {
+    if (!project || (!this.all && project.visibility !== "public") || (project.kind === "shared" && !this.dev)) {
       throw new NotFound(`No project "${ref}". Use list_projects to see the available slugs.`);
     }
     return project;
@@ -63,6 +83,7 @@ export class Access {
    * upload, or a specific snapshot id the token may see.
    */
   snapshotId(project: Project, snapshot?: string, code: CodeChannel = "public"): string {
+    if (project.kind === "shared") code = "dev"; // shared packages only have dev code
     if (code === "dev" && !this.dev) {
       throw new NotFound('Private dev code needs access level "All projects + dev code".');
     }

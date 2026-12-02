@@ -5,7 +5,10 @@ import * as z from "zod";
 import type { ApiTokenScope } from "@foundry/db";
 import {
   isBinary,
+  isInternalTarget,
   listAllFiles,
+  readSnapshotLinks,
+  resolveInternalTarget,
   listZipEntries,
   readMedia,
   readReleaseAsset,
@@ -15,6 +18,8 @@ import {
   UnsafePathError,
 } from "@foundry/storage";
 import { Access, NotFound } from "./access";
+import { buildDevSetup } from "./dev-setup";
+import { DEV_GUIDE } from "./dev-guide";
 import { errorResult, formatBytes, json, LIMITS, numberedLines, text } from "./format";
 
 export interface FoundryMcpOptions {
@@ -22,6 +27,8 @@ export interface FoundryMcpOptions {
   scope: ApiTokenScope;
   /** Public origin of the site (e.g. https://code.example.com) for links in results. */
   origin: string;
+  /** Short-lived download URL for a code upload as a .zip (links kept); enables get_dev_download. */
+  downloadUrl?: (snapshotId: string, folderName: string) => string;
 }
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -31,6 +38,9 @@ Start with list_projects, then get_project for a project's snapshots, releases, 
 Browse code with list_files and read it with read_file (line-numbered; page with start_line/end_line).
 Projects may also have private dev code (harnesses, tooling): pass code: "dev" to list_files, read_file and search_code when your access allows it.
 Find code with search_code. Release uploads: list_zip_contents and read_release_file read inside zips. view_image shows gallery images.
+With dev access there are also private shared dev packages (list_shared_packages), used by several projects' harnesses.
+Symbolic links are listed as "path → target"; read_file follows them when they point inside the code or into a shared package.
+Before you create or upload dev code, read dev_guide. To run a project's dev code elsewhere, use get_dev_download.
 Everything is read-only.`;
 
 /** Turns expected failures into tool errors the model can act on. */
@@ -78,10 +88,65 @@ function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${re}$`, "i");
 }
 
-export function createFoundryMcpServer({ scope, origin }: FoundryMcpOptions): McpServer {
+export function createFoundryMcpServer({ scope, origin, downloadUrl }: FoundryMcpOptions): McpServer {
   const access = new Access(scope);
   const server = new McpServer({ name: "vtt-modules", version: "1.0.0" }, { instructions: INSTRUCTIONS });
   const projectUrl = (slug: string) => `${origin}/p/${slug}`;
+
+  /** Where a symbolic link leads: inside the code, into a shared package, or outside (not stored). */
+  const describeLink = (linkPath: string, target: string): string => {
+    if (isInternalTarget(linkPath, target)) return `internal: ${resolveInternalTarget(linkPath, target)}`;
+    const shared = access.sharedPackageFor(target);
+    if (shared) return `shared package "${shared.pkg.slug}": ${shared.rest || "(package root)"}`;
+    return "external, not stored here";
+  };
+
+  type Location = { slug: string; snapId: string; path: string; via: string };
+  /**
+   * Follows symbolic links anywhere along a path — the path itself or a folder above it — into the
+   * same code or into a shared package. Stops at a link that leads outside (not stored here).
+   */
+  const follow = async (start: Location): Promise<{ loc: Location; external?: { path: string; target: string } }> => {
+    let loc = { ...start, path: start.path.replace(/^\/+|\/+$/g, "") };
+    for (let hop = 0; hop < 16; hop++) {
+      const links = await readSnapshotLinks(loc.snapId);
+      const link = links.find((l) => loc.path === l.path || loc.path.startsWith(`${l.path}/`));
+      if (!link) return { loc };
+      const rest = loc.path.slice(link.path.length).replace(/^\/+/, "");
+      const via = loc.via || ` (via link ${link.path})`;
+      if (isInternalTarget(link.path, link.target)) {
+        loc = { ...loc, path: [resolveInternalTarget(link.path, link.target), rest].filter(Boolean).join("/"), via };
+        continue;
+      }
+      const shared = access.sharedPackageFor(link.target);
+      if (!shared) return { loc, external: link };
+      loc = { slug: shared.pkg.slug, snapId: access.snapshotId(shared.pkg), path: [shared.rest, rest].filter(Boolean).join("/"), via };
+    }
+    throw new RangeError(`Too many symbolic links resolving "${start.path}" (a loop?).`);
+  };
+  const outside = (l: { path: string; target: string }) =>
+    new NotFound(`${l.path} is a link to ${l.target}, outside this code and not stored here (e.g. a local Foundry install).`);
+
+  /** Bytes of a zip given as a release file, or as a .zip that is part of the code. */
+  const loadZip = async (
+    p: ReturnType<typeof access.project>,
+    a: { release?: string; file?: string; zip_path?: string; code?: "public" | "dev"; snapshot?: string },
+  ): Promise<{ label: string; bytes: Uint8Array }> => {
+    if (a.zip_path) {
+      const { loc, external } = await follow({ slug: p.slug, snapId: access.snapshotId(p, a.snapshot, a.code), path: a.zip_path, via: "" });
+      if (external) throw outside(external);
+      const info = await statPath(loc.snapId, loc.path);
+      if (!info || info.type !== "file") throw new NotFound(`No file "${a.zip_path}" in ${p.slug}. Use list_files.`);
+      if (info.size > 200 * 1024 * 1024) throw new RangeError(`${info.path} is too large to open here.`);
+      return { label: `${loc.slug}/${info.path}`, bytes: new Uint8Array(await readFile(path.join(snapshotDir(loc.snapId), info.path))) };
+    }
+    if (!a.release || !a.file) throw new RangeError("Pass release + file (a release upload) or zip_path (a .zip in the code).");
+    const asset = access.asset(access.release(p, a.release), a.file);
+    if (asset.size > 200 * 1024 * 1024) throw new RangeError(`${asset.filename} is too large to open here.`);
+    const bytes = await readReleaseAsset(asset.id);
+    if (!bytes) throw new NotFound(`${asset.filename} is missing on the server.`);
+    return { label: `${asset.filename} (${a.release})`, bytes };
+  };
 
   server.registerTool(
     "list_projects",
@@ -137,9 +202,10 @@ export function createFoundryMcpServer({ scope, origin }: FoundryMcpOptions): Mc
         return json({
           slug: p.slug,
           name: p.name,
+          ...(p.kind === "shared" ? { kind: "shared dev package", originPath: p.originPath } : {}),
           description: p.description,
           visibility: p.visibility,
-          url: projectUrl(p.slug),
+          url: p.kind === "shared" ? undefined : projectUrl(p.slug),
           acceptsSuggestions: p.acceptSuggestions,
           updated: p.updatedAt.toISOString(),
           snapshots: access.snapshots(p).map((s) => ({
@@ -204,24 +270,32 @@ export function createFoundryMcpServer({ scope, origin }: FoundryMcpOptions): Mc
     ({ project: ref, path: dir = "", recursive = true, code, snapshot }) =>
       run(async () => {
         const p = access.project(ref);
-        const snapId = access.snapshotId(p, snapshot, code);
-        const info = await statPath(snapId, dir);
+        const { loc, external } = await follow({ slug: p.slug, snapId: access.snapshotId(p, snapshot, code), path: dir, via: "" });
+        if (external) return text(`${external.path} → ${external.target}\t(link; ${describeLink(external.path, external.target)})`);
+        const { snapId, via } = loc;
+        const info = await statPath(snapId, loc.path);
         if (!info) throw new NotFound(`No file or folder "${dir}" in ${p.slug}.`);
         if (info.type === "file") return text(`${info.path}\t${formatBytes(info.size)} (a file — use read_file)`);
+        if (info.type === "link") throw new Error(`Unresolved link ${info.path}.`);
 
+        const linkLine = (lp: string, target: string) => `${lp} → ${target}\t(link; ${describeLink(lp, target)})`;
         if (!recursive) {
-          const lines = info.entries.map((e) => (e.type === "dir" ? `${e.path}/` : `${e.path}\t${formatBytes(e.size)}`));
-          return text(`${p.slug}/${info.path || ""} — ${info.entries.length} entries\n${lines.join("\n")}`);
+          const lines = info.entries.map((e) =>
+            e.type === "dir" ? `${e.path}/` : e.type === "link" ? linkLine(e.path, e.target!) : `${e.path}\t${formatBytes(e.size)}`,
+          );
+          return text(`${loc.slug}/${info.path || ""}${via} — ${info.entries.length} entries\n${lines.join("\n")}`);
         }
         const prefix = info.path ? `${info.path}/` : "";
         const files = (await listAllFiles(snapId)).filter((f) => f.startsWith(prefix));
+        const links = (await readSnapshotLinks(snapId)).filter((l) => l.path.startsWith(prefix));
         const shown = files.slice(0, LIMITS.maxListEntries);
         const root = snapshotDir(snapId);
         const lines = await Promise.all(
           shown.map(async (f) => `${f}\t${formatBytes((await stat(path.join(root, f))).size)}`),
         );
         const more = files.length > shown.length ? `\n… ${files.length - shown.length} more; narrow with path.` : "";
-        return text(`${p.slug}/${prefix} — ${files.length} files\n${lines.join("\n")}${more}`);
+        const linkBlock = links.length ? `\n\n${links.length} symbolic links:\n${links.map((l) => linkLine(l.path, l.target)).join("\n")}` : "";
+        return text(`${loc.slug}/${prefix}${via} — ${files.length} files\n${lines.join("\n")}${more}${linkBlock}`);
       }),
   );
 
@@ -244,11 +318,13 @@ export function createFoundryMcpServer({ scope, origin }: FoundryMcpOptions): Mc
       run(async () => {
         const p = access.project(ref);
         const snapId = access.snapshotId(p, snapshot, code);
-        const info = await statPath(snapId, file);
-        if (!info || info.type !== "file") throw new NotFound(`No file "${file}" in ${p.slug}. Use list_files.`);
+        const { loc: readFrom, external } = await follow({ slug: p.slug, snapId, path: file, via: "" });
+        if (external) throw outside(external);
+        const info = await statPath(readFrom.snapId, readFrom.path);
+        if (!info || info.type !== "file") throw new NotFound(`No file "${readFrom.path}" in ${readFrom.slug}. Use list_files.`);
         if (info.size > LIMITS.maxFileBytes) throw new RangeError(`${info.path} is ${formatBytes(info.size)}, too large to read.`);
-        const bytes = new Uint8Array(await readFile(path.join(snapshotDir(snapId), info.path)));
-        return text(numberedLines(`${p.slug}/${info.path}`, decodeText(bytes, info.path), start_line, end_line));
+        const bytes = new Uint8Array(await readFile(path.join(snapshotDir(readFrom.snapId), info.path)));
+        return text(numberedLines(`${readFrom.slug}/${info.path}${readFrom.via}`, decodeText(bytes, info.path), start_line, end_line));
       }),
   );
 
@@ -281,12 +357,12 @@ export function createFoundryMcpServer({ scope, origin }: FoundryMcpOptions): Mc
         const glob = file_pattern ? globToRegExp(file_pattern) : null;
         const prefix = path_prefix?.replace(/^\/+|\/+$/g, "");
         if (code === "dev" && !access.dev) throw new NotFound('Private dev code needs access level "All projects + dev code".');
-        const targets = ref ? [access.project(ref)] : access.projects();
+        const targets = ref ? [access.project(ref)] : code === "dev" ? [...access.projects(), ...access.sharedPackages()] : access.projects();
         const results: string[] = [];
         let filesSearched = 0;
 
         outer: for (const p of targets) {
-          const snapId = code === "dev" ? p.devSnapshotId : p.currentSnapshotId;
+          const snapId = code === "dev" || p.kind === "shared" ? p.devSnapshotId : p.currentSnapshotId;
           if (!snapId) continue;
           const root = snapshotDir(snapId);
           for (const f of await listAllFiles(snapId)) {
@@ -316,57 +392,58 @@ export function createFoundryMcpServer({ scope, origin }: FoundryMcpOptions): Mc
   server.registerTool(
     "list_zip_contents",
     {
-      title: "List files in an uploaded zip",
-      description: "Lists the files inside a .zip uploaded to a release (paths and sizes). Read one with read_release_file.",
+      title: "List files in a zip",
+      description:
+        "Lists the files inside a .zip: a release upload (release + file) or a .zip that is part of the code (zip_path, optionally code: \"dev\"). Read one with read_release_file.",
       inputSchema: {
         project: projectArg,
-        release: z.string().min(1).max(100).describe("Release tag, e.g. \"v1.2.0\"."),
-        file: z.string().min(1).max(300).describe("The zip's file name (or id) from get_project."),
+        release: z.string().min(1).max(100).optional().describe("Release tag, e.g. \"v1.2.0\" (release uploads)."),
+        file: z.string().min(1).max(300).optional().describe("The zip's file name (or id) from get_project (release uploads)."),
+        zip_path: z.string().min(1).max(1000).optional().describe("Path of a .zip inside the code, from list_files."),
+        code: codeArg,
+        snapshot: snapshotArg,
       },
       annotations: READ_ONLY,
     },
-    ({ project: ref, release: tag, file }) =>
+    ({ project: ref, ...a }) =>
       run(async () => {
         const p = access.project(ref);
-        const asset = access.asset(access.release(p, tag), file);
-        const bytes = await readReleaseAsset(asset.id);
-        if (!bytes) throw new NotFound(`${asset.filename} is missing on the server.`);
+        const { label, bytes } = await loadZip(p, a);
         let entries;
         try {
           entries = listZipEntries(bytes);
         } catch {
-          throw new RangeError(`${asset.filename} is not a zip archive. Use read_release_file without path to read it directly.`);
+          throw new RangeError(`${label} is not a zip archive.`);
         }
         const shown = entries.slice(0, LIMITS.maxListEntries);
         const more = entries.length > shown.length ? `\n… ${entries.length - shown.length} more.` : "";
-        return text(
-          `${asset.filename} (${tag}) — ${entries.length} files\n${shown.map((e) => `${e.path}\t${formatBytes(e.size)}`).join("\n")}${more}`,
-        );
+        return text(`${label} — ${entries.length} files\n${shown.map((e) => `${e.path}\t${formatBytes(e.size)}`).join("\n")}${more}`);
       }),
   );
 
   server.registerTool(
     "read_release_file",
     {
-      title: "Read an uploaded release file",
+      title: "Read an uploaded file or a file inside a zip",
       description:
-        "Reads a text file uploaded to a release, with line numbers. For a .zip, pass path to read a file inside it (see list_zip_contents).",
+        "Reads a text file uploaded to a release (release + file), with line numbers. For a .zip — a release upload or a .zip in the code (zip_path) — pass path to read a file inside it (see list_zip_contents).",
       inputSchema: {
         project: projectArg,
-        release: z.string().min(1).max(100).describe("Release tag, e.g. \"v1.2.0\"."),
-        file: z.string().min(1).max(300).describe("File name (or id) from get_project."),
+        release: z.string().min(1).max(100).optional().describe("Release tag, e.g. \"v1.2.0\" (release uploads)."),
+        file: z.string().min(1).max(300).optional().describe("File name (or id) from get_project (release uploads)."),
+        zip_path: z.string().min(1).max(1000).optional().describe("Path of a .zip inside the code, from list_files."),
+        code: codeArg,
+        snapshot: snapshotArg,
         path: z.string().max(1000).optional().describe("For zips: path of the file inside the zip."),
         ...lineArgs,
       },
       annotations: READ_ONLY,
     },
-    ({ project: ref, release: tag, file, path: inner, start_line, end_line }) =>
+    ({ project: ref, path: inner, start_line, end_line, ...a }) =>
       run(async () => {
         const p = access.project(ref);
-        const asset = access.asset(access.release(p, tag), file);
-        if (asset.size > 200 * 1024 * 1024) throw new RangeError(`${asset.filename} is too large to open here.`);
-        const bytes = await readReleaseAsset(asset.id);
-        if (!bytes) throw new NotFound(`${asset.filename} is missing on the server.`);
+        const { label, bytes } = await loadZip(p, a);
+        const asset = { filename: label };
         if (inner) {
           let entry: Uint8Array | null;
           try {
@@ -378,7 +455,7 @@ export function createFoundryMcpServer({ scope, origin }: FoundryMcpOptions): Mc
           if (!entry) throw new NotFound(`No "${inner}" inside ${asset.filename}. Use list_zip_contents.`);
           return text(numberedLines(`${asset.filename}:${inner}`, decodeText(entry, inner), start_line, end_line));
         }
-        if (/\.zip$/i.test(asset.filename)) {
+        if (a.zip_path || /\.zip/i.test(asset.filename)) {
           throw new RangeError(`${asset.filename} is a zip: pass path to read a file inside it (see list_zip_contents).`);
         }
         if (bytes.byteLength > LIMITS.maxFileBytes) throw new RangeError(`${asset.filename} is too large to read as text.`);
@@ -412,6 +489,64 @@ export function createFoundryMcpServer({ scope, origin }: FoundryMcpOptions): Mc
             { type: "text" as const, text: `${item.filename}${item.caption ? ` — ${item.caption}` : ""}\n${url}` },
           ],
         };
+      }),
+  );
+
+  server.registerTool(
+    "list_shared_packages",
+    {
+      title: "List shared dev packages",
+      description:
+        "Lists the private shared dev packages (code reused by several projects' harnesses and tooling), with the original location their links point to. Needs dev access.",
+      annotations: READ_ONLY,
+    },
+    () =>
+      run(async () => {
+        if (!access.dev) throw new NotFound('Shared dev packages need access level "All projects + dev code".');
+        return json(
+          await Promise.all(
+            access.sharedPackages().map(async (pkg) => {
+              const snap = access.snapshots(pkg).find((s) => s.id === pkg.devSnapshotId);
+              return {
+                slug: pkg.slug,
+                name: pkg.name,
+                description: pkg.description,
+                originPath: pkg.originPath,
+                code: snap ? { files: snap.fileCount, size: formatBytes(snap.totalBytes), uploaded: snap.createdAt.toISOString() } : null,
+              };
+            }),
+          ),
+        );
+      }),
+  );
+
+  server.registerTool(
+    "dev_guide",
+    {
+      title: "Dev code guide",
+      description: "How to structure, package and upload dev code (harnesses, tooling) and shared packages so they work on any machine. Read before creating dev code.",
+      annotations: READ_ONLY,
+    },
+    () => text(DEV_GUIDE),
+  );
+
+  server.registerTool(
+    "get_dev_download",
+    {
+      title: "Download dev code for local use",
+      description:
+        "Returns short-lived download links (.zip with symbolic links kept) for a project's dev code or a shared package, the shared packages its links use, and a bash setup script that unpacks everything and re-points links (external ones via environment variables). Needs dev access.",
+      inputSchema: { project: projectArg.describe("Project or shared package slug."), snapshot: snapshotArg },
+      annotations: READ_ONLY,
+    },
+    ({ project: ref, snapshot }) =>
+      run(async () => {
+        if (!access.dev) throw new NotFound('Dev downloads need access level "All projects + dev code".');
+        if (!downloadUrl) throw new NotFound("Downloads are not available on this server.");
+        const p = access.project(ref);
+        const snapId = access.snapshotId(p, snapshot, "dev");
+        const setup = await buildDevSetup({ access, project: p, snapshotId: snapId, downloadUrl });
+        return text(setup);
       }),
   );
 

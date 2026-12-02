@@ -326,6 +326,55 @@ export async function removeFoundryPackage(releaseId: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// Shared dev packages
+// ---------------------------------------------------------------------------
+
+function readSharedFields(fd: FormData) {
+  const name = readString(fd, "name", { required: true, max: 100, label: "Name" });
+  const slug = slugify(readString(fd, "slug", { max: 64 }) || name);
+  if (!slug) throw new FormError("Slug must contain letters or numbers.");
+  const description = readString(fd, "description", { max: 2000 });
+  const originPath = readString(fd, "originPath", { max: 500, label: "Original location" }).replace(/\/+$/, "");
+  if (originPath && !originPath.startsWith("/")) {
+    throw new FormError("Original location must be an absolute path, e.g. /home/claude/shared/harness-core.");
+  }
+  return { name, slug, description, originPath: originPath || null };
+}
+
+export async function createSharedPackage(_prev: FormState, fd: FormData): Promise<FormState> {
+  await requireAdmin();
+  let id = "";
+  const result = await handleForm(() => {
+    const fields = readSharedFields(fd);
+    assertSlugFree(fields.slug);
+    id = getDb()
+      .insert(projects)
+      .values({ ...fields, kind: "shared", visibility: "private", acceptSuggestions: false })
+      .returning({ id: projects.id })
+      .get().id;
+    return { success: "created" };
+  });
+  if (!id) return result;
+  refreshAll();
+  redirect(`/admin/shared/${id}`);
+}
+
+export async function updateSharedPackage(id: string, _prev: FormState, fd: FormData): Promise<FormState> {
+  await requireAdmin();
+  return handleForm(() => {
+    const fields = readSharedFields(fd);
+    assertSlugFree(fields.slug, id);
+    getDb()
+      .update(projects)
+      .set({ ...fields, updatedAt: new Date() })
+      .where(and(eq(projects.id, id), eq(projects.kind, "shared")))
+      .run();
+    refreshAll();
+    return { success: "Saved." };
+  });
+}
+
+// ---------------------------------------------------------------------------
 // MCP access tokens
 // ---------------------------------------------------------------------------
 

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BookOpen, ChevronRight, CornerLeftUp, FileCode2, FileText, Folder, GitPullRequestArrow, FileDown } from "lucide-react";
+import { BookOpen, Link2, ChevronRight, CornerLeftUp, FileCode2, FileText, Folder, GitPullRequestArrow, FileDown } from "lucide-react";
 import { notFound } from "next/navigation";
 import type { Project } from "@foundry/db";
 import { readSnapshotFile, statPath, UnsafePathError, type PathInfo } from "@foundry/storage";
@@ -62,6 +62,20 @@ export async function CodeBrowser({ project, path }: { project: Project; path: s
   const info = await safeStat(snapshotId, path);
   if (!info) notFound();
 
+  if (info.type === "link") {
+    return (
+      <div>
+        <Breadcrumbs slug={project.slug} path={info.path} />
+        <div className="card flex items-center gap-3 px-5 py-4 text-sm">
+          <Link2 className="size-4 text-muted" />
+          <span>
+            Symbolic link to <code className="font-mono">{info.target}</code>
+          </span>
+        </div>
+      </div>
+    );
+  }
+
   if (info.type === "dir") {
     const readme = info.entries.find((e) => e.type === "file" && /^readme(\.md|\.markdown|\.txt)?$/i.test(e.name));
     const readmeFile = readme ? await readSnapshotFile(snapshotId, readme.path) : null;
@@ -84,7 +98,15 @@ export async function CodeBrowser({ project, path }: { project: Project; path: s
               </Link>
             )}
             {info.entries.length === 0 && <p className="px-4 py-6 text-center text-sm text-muted">Empty folder</p>}
-            {info.entries.map((entry) => (
+            {info.entries.map((entry) =>
+              entry.type === "link" ? (
+                <div key={entry.path} className="flex items-center gap-3 px-4 py-2.5 text-sm text-muted" title={entry.target}>
+                  <Link2 className="size-4 shrink-0" />
+                  <span className="truncate">
+                    {entry.name} <span className="font-mono text-xs">→ {entry.target}</span>
+                  </span>
+                </div>
+              ) : (
               <Link
                 key={entry.path}
                 href={`/p/${project.slug}/tree/${encodePath(entry.path)}`}
@@ -94,7 +116,8 @@ export async function CodeBrowser({ project, path }: { project: Project; path: s
                 <span className="flex-1 truncate group-hover:text-accent">{entry.name}</span>
                 {entry.type === "file" && <span className="text-xs text-muted tabular-nums">{formatBytes(entry.size)}</span>}
               </Link>
-            ))}
+              ),
+            )}
           </div>
         </div>
         {readmeFile && !readmeFile.binary && !readmeFile.tooLarge && (
