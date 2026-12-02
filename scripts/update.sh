@@ -13,7 +13,24 @@ if [ -d data ]; then
 fi
 
 echo "→ Pulling latest code"
-git pull --ff-only
+git fetch --quiet
+if ! git diff --quiet HEAD -- 2>/dev/null; then
+  echo "✗ This copy has uncommitted changes to project files:" >&2
+  git status --short --untracked-files=no >&2
+  echo "  Keep them:    git stash   (then run this again, and 'git stash pop' afterwards)" >&2
+  echo "  Discard them: git checkout -- .   (data/, .env and logs are not affected)" >&2
+  exit 1
+fi
+UPSTREAM="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}')"
+LOCAL_ONLY="$(git rev-list --count "$UPSTREAM"..HEAD)"
+if [ "$LOCAL_ONLY" -gt 0 ]; then
+  echo "✗ This copy has $LOCAL_ONLY commit(s) that are not on GitHub ($UPSTREAM):" >&2
+  git log --oneline "$UPSTREAM"..HEAD >&2
+  echo "  Keep them:    git pull --rebase   (then run this again)" >&2
+  echo "  Discard them: git reset --hard $UPSTREAM   (data/, .env and logs are not affected)" >&2
+  exit 1
+fi
+git merge --ff-only --quiet "$UPSTREAM"
 
 echo "→ Installing dependencies"
 pnpm install --frozen-lockfile
