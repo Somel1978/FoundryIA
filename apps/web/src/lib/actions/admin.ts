@@ -26,6 +26,7 @@ import {
 import { deleteMedia, deleteReleaseAsset, deleteSnapshot, deriveSnapshot, readSnapshotFile } from "@foundry/storage";
 import { createApiToken, deleteApiToken, revokeGrant, setPublicAccess } from "@foundry/mcp";
 import { requireAdmin } from "../auth";
+import { deleteBackupFile, startBackup } from "../backups";
 import { parseEmbed } from "../embed";
 import { attachPackage, detachPackage } from "../foundry";
 import { slugify } from "../format";
@@ -408,6 +409,27 @@ export async function revokeMcpToken(id: string): Promise<void> {
   await requireAdmin();
   deleteApiToken(id);
   revalidatePath("/admin/mcp");
+}
+
+// ---------------------------------------------------------------------------
+// Backups
+// ---------------------------------------------------------------------------
+
+export async function createSiteBackup(_prev: FormState): Promise<FormState> {
+  await requireAdmin();
+  try {
+    startBackup();
+  } catch (err) {
+    return { error: (err as Error).message };
+  }
+  revalidatePath("/admin/backups");
+  return { success: "Creating the backup… it appears below when it's ready." };
+}
+
+export async function deleteSiteBackup(name: string): Promise<void> {
+  await requireAdmin();
+  await deleteBackupFile(name);
+  revalidatePath("/admin/backups");
 }
 
 // ---------------------------------------------------------------------------

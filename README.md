@@ -343,6 +343,30 @@ pnpm exec pm2 startup          # …and recreate it (run the sudo command it pri
 pnpm exec pm2 save
 ```
 
+### Backups
+
+**Admin → Backups** packs the whole site into one `.tar.gz`. That covers every project and shared
+package, all code uploads (public and dev), releases and their files, media, issues, fix suggestions,
+AI agent tokens and settings. Click **Create backup**: it's built in the background (the page
+updates by itself) and then listed with a **Download** button. The database is copied in a
+consistent state, so you can back up while the site is in use.
+
+Inside each file: `data/` (the database plus `snapshots/`, `releases/` and `media/`), `backup.json`
+(counts and the list of projects) and `RESTORE.txt`. `.env` is not included, so keep your own copy.
+
+Backups are written to `data-backups/` (set `BACKUP_DIR` to change it) and kept until you delete
+them. The page also lists the automatic backups `pnpm update-server` makes before each update (it
+keeps the last 10). Both kinds restore the same way:
+
+```bash
+pnpm pm2:stop
+mv data data-before-restore-$(date +%Y%m%d-%H%M%S)
+tar -xzf site-YYYYMMDD-HHMMSS.tar.gz data
+pnpm exec pm2 start vtt-modules
+```
+
+A backup from an older version is upgraded automatically when the site starts.
+
 ### Alternative: systemd
 
 Example systemd unit (`/etc/systemd/system/vtt-modules.service`):

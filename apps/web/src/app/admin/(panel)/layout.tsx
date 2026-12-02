@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Bot, ExternalLink, LayoutDashboard, LogOut, PackageOpen, Plus } from "lucide-react";
+import { Bot, DatabaseBackup, ExternalLink, LayoutDashboard, LogOut, PackageOpen, Plus } from "lucide-react";
 import { asc, getDb, projects } from "@foundry/db";
 import { ProjectThumbnail } from "@/components/project-thumbnail";
 import { logout } from "@/lib/actions/auth";
@@ -29,6 +29,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             </Link>
             <Link href="/admin/mcp" className="btn btn-ghost justify-start">
               <Bot className="size-4" /> AI agents (MCP)
+            </Link>
+            <Link href="/admin/backups" className="btn btn-ghost justify-start">
+              <DatabaseBackup className="size-4" /> Backups
             </Link>
           </nav>
           {list.length > 0 && (
