@@ -330,6 +330,19 @@ few seconds of downtime while it restarts.
 Settings live in `ecosystem.config.cjs`. `PORT` is read when you run `pm2:start`, and
 `pm2 save`/`resurrect` remember it.
 
+**"In-memory PM2 is out-of-date".** PM2's background daemon keeps the version of whichever `pm2`
+started it. With an older global `pm2` also installed, plain `pm2 update` restarts the daemon *as that
+older version*, so the project's `pnpm exec pm2` keeps warning. `pnpm update-server` now moves the
+daemon to the project's version by itself (apps are restored). To stop it coming back:
+
+```bash
+npm install -g pm2@7.0.4       # make the global pm2 the same version (or: npm rm -g pm2)
+pnpm exec pm2 update           # once, if the warning is showing now
+pnpm exec pm2 unstartup        # boot script still points at the old pm2: remove it…
+pnpm exec pm2 startup          # …and recreate it (run the sudo command it prints)
+pnpm exec pm2 save
+```
+
 ### Alternative: systemd
 
 Example systemd unit (`/etc/systemd/system/vtt-modules.service`):

@@ -38,6 +38,15 @@ pnpm install --frozen-lockfile
 echo "→ Building"
 pnpm build
 
+# PM2's background daemon keeps the version of whichever pm2 started it (often an older global
+# install). Move it to this project's pm2 so it stops warning "In-memory PM2 is out-of-date".
+PM2_LOCAL="$(pnpm exec pm2 --version 2>/dev/null | tail -n 1)"
+PM2_DAEMON="$(node scripts/pm2-daemon-version.cjs 2>/dev/null || true)"
+if [ -n "$PM2_DAEMON" ] && [ "$PM2_DAEMON" != "$PM2_LOCAL" ]; then
+  echo "→ Updating the PM2 daemon from $PM2_DAEMON to $PM2_LOCAL (running apps are restored)"
+  pnpm exec pm2 update
+fi
+
 echo "→ Restarting"
 # The PM2 process was renamed from "foundryvttai"; drop the old one so it frees the port.
 if pnpm exec pm2 describe foundryvttai >/dev/null 2>&1; then
