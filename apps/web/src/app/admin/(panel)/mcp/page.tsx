@@ -5,9 +5,10 @@ import { listApiTokens } from "@foundry/mcp";
 import { ConfirmButton } from "@/components/action-form";
 import { CopyField } from "@/components/copy-field";
 import { McpTokenCreator } from "@/components/mcp-token-creator";
-import { Badge, PageHeader } from "@/components/ui";
+import { Alert, Badge, PageHeader } from "@/components/ui";
 import { revokeMcpToken } from "@/lib/actions/admin";
 import { formatDateTime } from "@/lib/format";
+import { configuredPublicUrl } from "@/lib/config";
 import { publicOrigin } from "@/lib/foundry";
 
 export const metadata: Metadata = { title: "AI agents (MCP)" };
@@ -38,6 +39,13 @@ export default async function McpAdminPage() {
       <section className="card space-y-4 p-6">
         <h2 className="section-title">Endpoint</h2>
         <CopyField value={endpoint} ariaLabel="MCP endpoint" />
+        {!configuredPublicUrl() && (
+          <Alert>
+            This address comes from how you&apos;re browsing right now. Agents connect over the internet, so set{" "}
+            <code>PUBLIC_URL</code> in .env (e.g. https://code.example.com) and restart. The endpoint and setup commands
+            then always use your public address.
+          </Alert>
+        )}
         <p className="text-sm text-muted">
           Streamable HTTP. Agents send <code>Authorization: Bearer &lt;token&gt;</code>. Create a token below to get
           ready-to-paste setup commands.

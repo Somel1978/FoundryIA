@@ -174,6 +174,10 @@ Other agents that support remote MCP servers use the same URL and header, e.g. i
 Clients that only run local servers can connect through a bridge such as `mcp-remote`. Claude.ai web
 connectors need OAuth, which this endpoint doesn't offer yet.
 
+The endpoint is served by the same server as the site, which listens on all interfaces (`0.0.0.0`),
+so it's reachable wherever the site is: through your Cloudflare Tunnel for internet agents. Set
+`PUBLIC_URL` so the admin page and tool results always show the public address.
+
 With Cloudflare Bot Fight Mode or "Under Attack" on, exempt `/api/mcp` as well. Agents are not
 browsers and can't pass challenges.
 
