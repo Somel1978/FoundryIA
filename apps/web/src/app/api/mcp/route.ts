@@ -35,7 +35,7 @@ async function handle(request: Request): Promise<Response> {
   const record = token ? verifyApiToken(token) : null;
   if (!record) {
     return jsonRpcError(401, "Missing or invalid access token. Create one in Admin → AI agents (MCP).", {
-      "WWW-Authenticate": 'Bearer realm="FoundryVTTAI MCP"',
+      "WWW-Authenticate": 'Bearer realm="Modules for Virtual Tabletops MCP"',
     });
   }
   if (!rateLimit(`mcp:${record.id}`, 300, 60_000)) {

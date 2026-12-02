@@ -165,12 +165,12 @@ Each token is limited to 300 requests per minute.
 **Claude Code**
 
 ```bash
-claude mcp add --transport http foundryvttai https://<PUBLIC_URL>/api/mcp \
+claude mcp add --transport http vtt-modules https://<PUBLIC_URL>/api/mcp \
   --header "Authorization: Bearer <token>"
 ```
 
 Other agents that support remote MCP servers use the same URL and header, e.g. in `.mcp.json`:
-`{"mcpServers":{"foundryvttai":{"type":"http","url":"…/api/mcp","headers":{"Authorization":"Bearer <token>"}}}}`.
+`{"mcpServers":{"vtt-modules":{"type":"http","url":"…/api/mcp","headers":{"Authorization":"Bearer <token>"}}}}`.
 Clients that only run local servers can connect through a bridge such as `mcp-remote`. Claude.ai web
 connectors need OAuth, which this endpoint doesn't offer yet.
 

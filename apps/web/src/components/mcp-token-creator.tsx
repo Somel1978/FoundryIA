@@ -64,12 +64,12 @@ export function McpTokenCreator({ endpoint }: { endpoint: string }) {
           <Snippet label="Token" value={state.token} />
           <Snippet
             label="Claude Code (run in a terminal)"
-            value={`claude mcp add --transport http foundryvttai ${endpoint} --header "Authorization: Bearer ${state.token}"`}
+            value={`claude mcp add --transport http vtt-modules ${endpoint} --header "Authorization: Bearer ${state.token}"`}
           />
           <Snippet
             label="Other agents (.mcp.json / mcpServers config)"
             value={JSON.stringify({
-              mcpServers: { foundryvttai: { type: "http", url: endpoint, headers: { Authorization: `Bearer ${state.token}` } } },
+              mcpServers: { "vtt-modules": { type: "http", url: endpoint, headers: { Authorization: `Bearer ${state.token}` } } },
             })}
           />
         </div>

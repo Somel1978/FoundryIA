@@ -26,7 +26,7 @@ export interface FoundryMcpOptions {
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
-const INSTRUCTIONS = `FoundryVTTAI hosts code projects (many are Foundry VTT modules) with their source code, releases and media.
+const INSTRUCTIONS = `Modules for Virtual Tabletops hosts code projects (many are Foundry VTT modules) with their source code, releases and media.
 Start with list_projects, then get_project for a project's snapshots, releases, release files and media.
 Browse code with list_files and read it with read_file (line-numbered; page with start_line/end_line).
 Find code with search_code. Release uploads: list_zip_contents and read_release_file read inside zips. view_image shows gallery images.
@@ -75,7 +75,7 @@ function globToRegExp(glob: string): RegExp {
 
 export function createFoundryMcpServer({ scope, origin }: FoundryMcpOptions): McpServer {
   const access = new Access(scope);
-  const server = new McpServer({ name: "foundryvttai", version: "1.0.0" }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: "vtt-modules", version: "1.0.0" }, { instructions: INSTRUCTIONS });
   const projectUrl = (slug: string) => `${origin}/p/${slug}`;
 
   server.registerTool(
