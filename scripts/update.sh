@@ -39,7 +39,11 @@ echo "→ Building"
 pnpm build
 
 echo "→ Restarting"
+# The PM2 process was renamed from "foundryvttai"; drop the old one so it frees the port.
 if pnpm exec pm2 describe foundryvttai >/dev/null 2>&1; then
+  pnpm exec pm2 delete foundryvttai
+fi
+if pnpm exec pm2 describe vtt-modules >/dev/null 2>&1; then
   pnpm exec pm2 reload ecosystem.config.cjs --update-env
 else
   pnpm exec pm2 start ecosystem.config.cjs
@@ -49,7 +53,7 @@ pnpm exec pm2 save
 PORT="${PORT:-3000}"
 for i in $(seq 1 30); do
   if curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
-    echo "✓ FoundryVTTAI is up on port ${PORT}"
+    echo "✓ Modules for Virtual Tabletops is up on port ${PORT}"
     exit 0
   fi
   sleep 1

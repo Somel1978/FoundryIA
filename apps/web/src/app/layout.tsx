@@ -9,9 +9,9 @@ import { isAdmin } from "@/lib/auth";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "FoundryVTTAI", template: "%s · FoundryVTTAI" },
-  description: "Browse FoundryVTTAI projects, read the code, suggest issues and fixes, and download releases.",
-  applicationName: "FoundryVTTAI",
+  title: { default: "Modules for Virtual Tabletops", template: "%s · Modules for Virtual Tabletops" },
+  description: "Browse modules for virtual tabletops, read the code, suggest issues and fixes, and download releases.",
+  applicationName: "Modules for Virtual Tabletops",
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
@@ -48,7 +48,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-8 text-sm text-muted sm:flex-row sm:px-6">
             <div className="flex items-center gap-2">
               <LogoMark className="size-5" />
-              <span>© {new Date().getFullYear()} FoundryVTTAI</span>
+              <span>© {new Date().getFullYear()} Modules for Virtual Tabletops</span>
             </div>
             <span>Open source projects · community driven</span>
           </div>

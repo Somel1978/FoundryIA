@@ -42,7 +42,7 @@ export default function HomePage() {
           <span className="size-1.5 rounded-full bg-accent" /> {projects.length} open project{projects.length === 1 ? "" : "s"}
         </span>
         <h1 className="mx-auto max-w-3xl text-[2.5rem] leading-tight font-bold sm:text-6xl">
-          Forged in the <span className="text-gradient">FoundryVTTAI</span> workshop
+          Modules for <span className="text-gradient">Virtual Tabletops</span>
         </h1>
         <p className="mx-auto mt-5 max-w-xl text-lg text-muted">
           Explore the projects, read the source, report issues, propose fixes and download the latest releases.
