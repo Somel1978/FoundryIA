@@ -24,7 +24,7 @@ import {
   type Visibility,
 } from "@foundry/db";
 import { deleteMedia, deleteReleaseAsset, deleteSnapshot, deriveSnapshot, readSnapshotFile } from "@foundry/storage";
-import { createApiToken, deleteApiToken } from "@foundry/mcp";
+import { createApiToken, deleteApiToken, revokeGrant, setPublicAccess } from "@foundry/mcp";
 import { requireAdmin } from "../auth";
 import { parseEmbed } from "../embed";
 import { attachPackage, detachPackage } from "../foundry";
@@ -337,6 +337,18 @@ export async function createMcpToken(_prev: TokenFormState, fd: FormData): Promi
   const { token } = createApiToken(name, scope as (typeof API_TOKEN_SCOPE)[number]);
   revalidatePath("/admin/mcp");
   return { token, name, scope };
+}
+
+export async function setMcpPublicAccess(enabled: boolean): Promise<void> {
+  await requireAdmin();
+  setPublicAccess(enabled);
+  revalidatePath("/admin/mcp");
+}
+
+export async function disconnectOAuthApp(grantId: string): Promise<void> {
+  await requireAdmin();
+  revokeGrant(grantId);
+  revalidatePath("/admin/mcp");
 }
 
 export async function revokeMcpToken(id: string): Promise<void> {

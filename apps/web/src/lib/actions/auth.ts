@@ -23,8 +23,13 @@ export async function login(_prev: FormState, fd: FormData): Promise<FormState> 
     return { error: "Wrong password." };
   }
   await startSession();
-  const next = fd.get("next");
-  redirect(typeof next === "string" && next.startsWith("/admin") && !next.startsWith("//") ? next : "/admin");
+  redirect(safeNext(fd.get("next")));
+}
+
+/** Where to go after signing in: the admin, or an OAuth consent page that sent us here. */
+function safeNext(next: unknown): string {
+  if (typeof next !== "string" || next.startsWith("//") || next.includes("\\")) return "/admin";
+  return next.startsWith("/admin") || next.startsWith("/oauth/authorize?") ? next : "/admin";
 }
 
 export async function logout(): Promise<void> {

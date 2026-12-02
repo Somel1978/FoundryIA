@@ -140,7 +140,25 @@ Claude Code and other AI agents can read your projects through the
 https://<PUBLIC_URL>/api/mcp        (Streamable HTTP, Authorization: Bearer <token>)
 ```
 
-Create tokens in **Admin → AI agents (MCP)**. A token is shown once, and only its hash is stored.
+Three ways to sign in, all managed in **Admin → AI agents (MCP)**:
+
+| Method | For | Notes |
+| --- | --- | --- |
+| **Access token** (`Authorization: Bearer fvtt_…`) | Claude Code, scripts, Claude connectors' "Request headers" | Created in the admin, shown once |
+| **OAuth sign-in** | Claude connectors' "Sign in" (published identity or automatic registration), Claude Code `/mcp` | You sign in on this site and approve; listed under *Connected apps* |
+| **No sign-in** | Fallback, off by default | Public projects only; switch on in the admin |
+
+OAuth details: authorization code with PKCE (S256), Dynamic Client Registration and Client ID
+Metadata Documents, 1-hour access tokens and rotating 30-day refresh tokens. Discovery is at
+`/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`, with endpoints
+under `/oauth/`. Disconnecting an app in the admin ends its access immediately. Set `PUBLIC_URL`:
+Claude requires the advertised resource to equal the URL you enter exactly.
+
+**Adding it to Claude:** Settings → Connectors → Add custom connector, with URL
+`https://<PUBLIC_URL>/api/mcp`. Either choose a sign-in option and approve on this site, or choose
+"No sign-in" and add the request header `authorization: Bearer fvtt_…`.
+
+Tokens are created in **Admin → AI agents (MCP)**. A token is shown once, and only its hash is stored.
 The page gives ready-to-paste setup for the new token. Each token has a scope:
 
 | Scope | Can read |
@@ -178,7 +196,9 @@ The endpoint is served by the same server as the site, which listens on all inte
 so it's reachable wherever the site is: through your Cloudflare Tunnel for internet agents. Set
 `PUBLIC_URL` so the admin page and tool results always show the public address.
 
-With Cloudflare Bot Fight Mode or "Under Attack" on, exempt `/api/mcp` as well. Agents are not
+With Cloudflare Bot Fight Mode or "Under Attack" on, exempt `/api/mcp`, `/oauth/token`,
+`/oauth/register` and `/.well-known/oauth-*` as well. Claude calls them from Anthropic's servers
+(`160.79.104.0/21`). Agents are not
 browsers and can't pass challenges.
 
 ## Deploying (behind a Cloudflare Tunnel)

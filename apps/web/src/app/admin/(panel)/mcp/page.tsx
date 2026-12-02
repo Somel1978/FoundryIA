@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { Bot, FileSearch, FolderTree, Image as ImageIcon, KeyRound, Package, Search } from "lucide-react";
-import { listApiTokens } from "@foundry/mcp";
-import { ConfirmButton } from "@/components/action-form";
+import { Bot, FileSearch, FolderTree, Globe, Image as ImageIcon, KeyRound, Package, PlugZap, Search } from "lucide-react";
+import { isPublicAccessEnabled, listApiTokens, listGrants } from "@foundry/mcp";
+import { ConfirmButton, SubmitButton } from "@/components/action-form";
 import { CopyField } from "@/components/copy-field";
 import { McpTokenCreator } from "@/components/mcp-token-creator";
 import { Alert, Badge, PageHeader } from "@/components/ui";
-import { revokeMcpToken } from "@/lib/actions/admin";
+import { disconnectOAuthApp, revokeMcpToken, setMcpPublicAccess } from "@/lib/actions/admin";
 import { formatDateTime } from "@/lib/format";
 import { configuredPublicUrl } from "@/lib/config";
 import { publicOrigin } from "@/lib/foundry";
@@ -24,6 +24,8 @@ const TOOLS = [
 export default async function McpAdminPage() {
   const endpoint = `${publicOrigin(await headers())}/api/mcp`;
   const tokens = listApiTokens();
+  const grants = listGrants();
+  const publicAccess = isPublicAccessEnabled();
 
   return (
     <div className="space-y-8">
@@ -61,6 +63,76 @@ export default async function McpAdminPage() {
             </div>
           ))}
         </div>
+      </section>
+
+      <section className="card space-y-4 p-6">
+        <h2 className="section-title">Add to Claude (Settings → Connectors → Add custom connector)</h2>
+        <p className="text-sm text-muted">
+          Use <span className="font-mono text-fg">{endpoint}</span> as the URL, then pick one:
+        </p>
+        <ol className="list-decimal space-y-2 pl-5 text-sm text-muted">
+          <li>
+            <strong className="text-fg">Sign in (OAuth).</strong> Choose a sign-in option (&ldquo;Use Claude&apos;s published
+            identity&rdquo; or &ldquo;Register automatically&rdquo;). When you connect, you&apos;ll sign in here and choose
+            what it may read. Approved apps appear under Connected apps below.
+          </li>
+          <li>
+            <strong className="text-fg">Request headers.</strong> Choose &ldquo;No sign-in&rdquo;, add the header{" "}
+            <code>authorization</code> with the value <code>Bearer fvtt_…</code> from a token created below. It&apos;s
+            shared by your whole Claude organization.
+          </li>
+          <li>
+            <strong className="text-fg">No sign-in.</strong> Only works when public access (below) is on, and reads public
+            projects only.
+          </li>
+        </ol>
+      </section>
+
+      <section className="card space-y-3 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="section-title flex items-center gap-2">
+            <Globe className="size-5 text-accent" /> Public access without sign-in
+          </h2>
+          {publicAccess ? <Badge color="green">On</Badge> : <Badge color="gray">Off</Badge>}
+        </div>
+        <p className="text-sm text-muted">
+          When on, agents with no token or sign-in can read <strong className="text-fg">public projects only</strong> —
+          the same things anyone sees on the website. A fallback if a token or sign-in stops working. Private projects
+          always need a token or sign-in.
+        </p>
+        <form action={setMcpPublicAccess.bind(null, !publicAccess)}>
+          <SubmitButton className={publicAccess ? "btn" : "btn btn-primary"}>
+            {publicAccess ? "Turn off" : "Turn on"}
+          </SubmitButton>
+        </form>
+      </section>
+
+      <section className="card p-6">
+        <h2 className="section-title mb-4 flex items-center gap-2">
+          <PlugZap className="size-5 text-accent" /> Connected apps (sign-in)
+        </h2>
+        {grants.length === 0 ? (
+          <p className="text-sm text-muted">No apps connected with sign-in yet.</p>
+        ) : (
+          <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+            {grants.map((g) => (
+              <li key={g.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
+                <PlugZap className="size-4 text-muted" />
+                <span className="font-medium">{g.clientName}</span>
+                <span className="font-mono text-xs text-muted">{g.redirectHost}</span>
+                {g.scope === "all" ? <Badge color="amber">All projects</Badge> : <Badge color="green">Public only</Badge>}
+                <span className="ml-auto text-xs text-muted">
+                  Approved {formatDateTime(g.createdAt)} · {g.lastUsedAt ? `last used ${formatDateTime(g.lastUsedAt)}` : "never used"}
+                </span>
+                <form action={disconnectOAuthApp.bind(null, g.id)}>
+                  <ConfirmButton message={`Disconnect "${g.clientName}"? It loses access immediately.`} className="btn btn-sm btn-danger">
+                    Disconnect
+                  </ConfirmButton>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="card p-6">

@@ -1,12 +1,16 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { createFoundryMcpServer, verifyApiToken } from "@foundry/mcp";
+import type { ApiTokenScope } from "@foundry/db";
+import { createFoundryMcpServer, isPublicAccessEnabled, verifyAccessToken, verifyApiToken } from "@foundry/mcp";
 import { publicOrigin } from "@/lib/foundry";
+import { oauthUrls } from "@/lib/oauth-config";
 import { rateLimit } from "@/lib/rate-limit";
 
 /**
  * MCP endpoint (Streamable HTTP, stateless) for AI agents: read-only access
- * to projects, code and uploaded files. Requires an access token created in
- * Admin → AI agents (MCP), sent as `Authorization: Bearer <token>`.
+ * to projects, code and uploaded files. Callers authenticate with
+ *  - an access token from Admin → AI agents (MCP) (`Authorization: Bearer fvtt_…`),
+ *  - an OAuth access token (Claude connectors' "Sign in"), or
+ *  - nothing, when "public access without sign-in" is on (public projects only).
  */
 
 const CORS = {
@@ -29,20 +33,38 @@ function jsonRpcError(status: number, message: string, extra: Record<string, str
   );
 }
 
+/** Who is calling and what they may read; null → 401. */
+function authenticate(request: Request): { scope: ApiTokenScope; rateKey: string } | null {
+  const header = request.headers.get("authorization");
+  if (header) {
+    const token = header.match(/^Bearer\s+(\S+)$/i)?.[1] ?? "";
+    const apiToken = verifyApiToken(token);
+    if (apiToken) return { scope: apiToken.scope, rateKey: `token:${apiToken.id}` };
+    const grant = verifyAccessToken(token);
+    if (grant) return { scope: grant.scope, rateKey: `grant:${grant.id}` };
+    return null; // a wrong credential is an error even when public access is on
+  }
+  if (isPublicAccessEnabled()) {
+    const ip = request.headers.get("cf-connecting-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+    return { scope: "public", rateKey: `anon:${ip}` };
+  }
+  return null;
+}
+
 async function handle(request: Request): Promise<Response> {
-  const header = request.headers.get("authorization") ?? "";
-  const token = header.match(/^Bearer\s+(\S+)$/i)?.[1];
-  const record = token ? verifyApiToken(token) : null;
-  if (!record) {
-    return jsonRpcError(401, "Missing or invalid access token. Create one in Admin → AI agents (MCP).", {
-      "WWW-Authenticate": 'Bearer realm="Modules for Virtual Tabletops MCP"',
+  const caller = authenticate(request);
+  if (!caller) {
+    // Tells OAuth clients (Claude connectors) where to start signing in.
+    const { protectedResourceMetadata } = oauthUrls(request.headers);
+    return jsonRpcError(401, "Sign in, or send an access token from Admin → AI agents (MCP).", {
+      "WWW-Authenticate": `Bearer resource_metadata="${protectedResourceMetadata}"`,
     });
   }
-  if (!rateLimit(`mcp:${record.id}`, 300, 60_000)) {
-    return jsonRpcError(429, "Too many requests for this token; slow down.", { "Retry-After": "60" });
+  if (!rateLimit(`mcp:${caller.rateKey}`, caller.rateKey.startsWith("anon:") ? 120 : 300, 60_000)) {
+    return jsonRpcError(429, "Too many requests; slow down.", { "Retry-After": "60" });
   }
 
-  const server = createFoundryMcpServer({ scope: record.scope, origin: publicOrigin(request.headers) });
+  const server = createFoundryMcpServer({ scope: caller.scope, origin: publicOrigin(request.headers) });
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined, // stateless: every request stands alone
     enableJsonResponse: true, // plain JSON replies travel well through Cloudflare

@@ -194,6 +194,73 @@ export const apiTokens = sqliteTable("api_tokens", {
   createdAt: createdAt(),
 });
 
+/** Simple key/value site settings changed from the admin. */
+export const settings = sqliteTable("settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+});
+
+export const OAUTH_CLIENT_KIND = ["dcr", "cimd"] as const;
+
+/**
+ * OAuth clients (e.g. Claude connectors). "dcr": registered via Dynamic
+ * Client Registration (id is random). "cimd": id is the URL of the client's
+ * published metadata document.
+ */
+export const oauthClients = sqliteTable("oauth_clients", {
+  id: text("id").primaryKey(),
+  kind: text("kind", { enum: OAUTH_CLIENT_KIND }).notNull(),
+  name: text("name").notNull(),
+  /** JSON array of allowed redirect URIs. */
+  redirectUris: text("redirect_uris").notNull(),
+  /** When the metadata document was last fetched (cimd). */
+  fetchedAt: integer("fetched_at", { mode: "timestamp_ms" }),
+  createdAt: createdAt(),
+});
+
+/** A connection the admin approved: one client, one scope. Revoking it ends its tokens. */
+export const oauthGrants = sqliteTable("oauth_grants", {
+  id: id(),
+  clientId: text("client_id")
+    .notNull()
+    .references(() => oauthClients.id, { onDelete: "cascade" }),
+  clientName: text("client_name").notNull(),
+  redirectHost: text("redirect_host").notNull(),
+  scope: text("scope", { enum: API_TOKEN_SCOPE }).notNull(),
+  lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
+  createdAt: createdAt(),
+});
+
+/** One-time authorization codes (stored hashed, short-lived). */
+export const oauthCodes = sqliteTable("oauth_codes", {
+  codeHash: text("code_hash").primaryKey(),
+  grantId: text("grant_id")
+    .notNull()
+    .references(() => oauthGrants.id, { onDelete: "cascade" }),
+  redirectUri: text("redirect_uri").notNull(),
+  codeChallenge: text("code_challenge").notNull(),
+  resource: text("resource").notNull(),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+});
+
+export const OAUTH_TOKEN_KIND = ["access", "refresh"] as const;
+
+/** Access and refresh tokens (stored hashed). */
+export const oauthTokens = sqliteTable(
+  "oauth_tokens",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    grantId: text("grant_id")
+      .notNull()
+      .references(() => oauthGrants.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: OAUTH_TOKEN_KIND }).notNull(),
+    resource: text("resource").notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("oauth_tokens_grant_idx").on(t.grantId)],
+);
+
 export const projectsRelations = relations(projects, ({ many }) => ({
   snapshots: many(snapshots),
   media: many(projectMedia),
@@ -234,5 +301,7 @@ export type Release = typeof releases.$inferSelect;
 export type ReleaseAsset = typeof releaseAssets.$inferSelect;
 export type ProjectMedia = typeof projectMedia.$inferSelect;
 export type ApiToken = typeof apiTokens.$inferSelect;
+export type OAuthClient = typeof oauthClients.$inferSelect;
+export type OAuthGrant = typeof oauthGrants.$inferSelect;
 export type Issue = typeof issues.$inferSelect;
 export type FixSuggestion = typeof fixSuggestions.$inferSelect;
