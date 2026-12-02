@@ -77,7 +77,9 @@ export async function checkAuthorize(p: AuthorizeParams, expectedResource: strin
     return back("invalid_target", `This server's resource is ${expectedResource}.`);
   }
   const scopes = (p.scope ?? "").split(/\s+/).filter(Boolean);
-  const requestedScope: ApiTokenScope = scopes.some((s) => OAUTH_SCOPES[s] === "all") ? "all" : "public";
+  // Preselect the broadest scope the app asked for; the admin still chooses on the consent page.
+  const requested = scopes.map((s) => OAUTH_SCOPES[s]);
+  const requestedScope: ApiTokenScope = requested.includes("dev") ? "dev" : requested.includes("all") ? "all" : "public";
   return {
     kind: "ok",
     client,

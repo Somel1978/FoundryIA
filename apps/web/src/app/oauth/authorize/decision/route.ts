@@ -2,6 +2,7 @@ import { approveAuthorization } from "@foundry/mcp";
 import { isAdmin } from "@/lib/auth";
 import { checkAuthorize, readAuthorizeParams, redirectWith } from "@/lib/oauth-authorize";
 import { oauthUrls } from "@/lib/oauth-config";
+import { parseScope } from "@/lib/scopes";
 
 /** The consent form posts here: approve → code to the app, cancel → access_denied. */
 export async function POST(request: Request) {
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
   if (form.get("decision") !== "approve") {
     return Response.redirect(redirectWith(checked.redirectUri, { error: "access_denied", state: checked.state, iss: urls.issuer }), 303);
   }
-  const scope = form.get("scope") === "all" ? "all" : "public";
+  const scope = parseScope(form.get("scope"));
   const code = approveAuthorization({
     client: checked.client,
     redirectUri: checked.redirectUri,

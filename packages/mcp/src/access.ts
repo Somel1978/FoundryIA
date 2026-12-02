@@ -12,6 +12,7 @@ import {
   releases,
   snapshots,
   type ApiTokenScope,
+  type CodeChannel,
   type Project,
   type Release,
   type ReleaseAsset,
@@ -24,14 +25,18 @@ export class NotFound extends Error {}
 
 /**
  * What a token may read. "public": public projects, their live code and
- * published releases — the same as any visitor. "all": every project,
- * snapshot and draft release.
+ * published releases — the same as any visitor. "all": every project, public
+ * code upload and draft release. "dev": all of that plus private dev code.
  */
 export class Access {
   constructor(readonly scope: ApiTokenScope) {}
 
   get all(): boolean {
-    return this.scope === "all";
+    return this.scope === "all" || this.scope === "dev";
+  }
+
+  get dev(): boolean {
+    return this.scope === "dev";
   }
 
   projects(): Project[] {
@@ -53,19 +58,30 @@ export class Access {
     return project;
   }
 
-  /** The snapshot to read: the live one, or (scope "all") any snapshot of the project. */
-  snapshotId(project: Project, snapshot?: string): string {
-    if (!snapshot || snapshot === project.currentSnapshotId) {
-      if (!project.currentSnapshotId) throw new NotFound(`Project "${project.slug}" has no code uploaded yet.`);
-      return project.currentSnapshotId;
+  /**
+   * The snapshot to read: the live public (or, with code "dev", live dev)
+   * upload, or a specific snapshot id the token may see.
+   */
+  snapshotId(project: Project, snapshot?: string, code: CodeChannel = "public"): string {
+    if (code === "dev" && !this.dev) {
+      throw new NotFound('Private dev code needs access level "All projects + dev code".');
     }
+    if (!snapshot) {
+      const live = code === "dev" ? project.devSnapshotId : project.currentSnapshotId;
+      if (!live) {
+        throw new NotFound(`Project "${project.slug}" has no ${code === "dev" ? "private dev" : "public"} code uploaded yet.`);
+      }
+      return live;
+    }
+    if (snapshot === project.currentSnapshotId) return snapshot;
     if (!this.all) throw new NotFound("Only the live code is available with this token.");
     const row = getDb()
-      .select({ id: snapshots.id })
+      .select({ id: snapshots.id, channel: snapshots.channel })
       .from(snapshots)
       .where(and(eq(snapshots.id, snapshot), eq(snapshots.projectId, project.id)))
       .get();
-    if (!row) throw new NotFound(`No snapshot "${snapshot}" in "${project.slug}".`);
+    // Dev uploads are invisible (not merely forbidden) without dev access.
+    if (!row || (row.channel === "dev" && !this.dev)) throw new NotFound(`No snapshot "${snapshot}" in "${project.slug}".`);
     return row.id;
   }
 
@@ -75,7 +91,10 @@ export class Access {
         ? getDb().select().from(snapshots).where(eq(snapshots.id, project.currentSnapshotId)).all()
         : [];
     }
-    return getDb().select().from(snapshots).where(eq(snapshots.projectId, project.id)).orderBy(desc(snapshots.createdAt)).all();
+    const where = this.dev
+      ? eq(snapshots.projectId, project.id)
+      : and(eq(snapshots.projectId, project.id), eq(snapshots.channel, "public"));
+    return getDb().select().from(snapshots).where(where).orderBy(desc(snapshots.createdAt)).all();
   }
 
   releases(project: Project): (Release & { assets: ReleaseAsset[] })[] {

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { Bot, FileSearch, FolderTree, Globe, Image as ImageIcon, KeyRound, Package, PlugZap, Search } from "lucide-react";
+import { Bot, FileSearch, FolderTree, Globe, Image as ImageIcon, KeyRound, Lock, Package, PlugZap, Search } from "lucide-react";
 import { isPublicAccessEnabled, listApiTokens, listGrants } from "@foundry/mcp";
 import { ConfirmButton, SubmitButton } from "@/components/action-form";
 import { CopyField } from "@/components/copy-field";
@@ -10,6 +10,7 @@ import { disconnectOAuthApp, revokeMcpToken, setMcpPublicAccess } from "@/lib/ac
 import { formatDateTime } from "@/lib/format";
 import { configuredPublicUrl } from "@/lib/config";
 import { publicOrigin } from "@/lib/foundry";
+import { scopeMeta } from "@/lib/scopes";
 
 export const metadata: Metadata = { title: "AI agents (MCP)" };
 
@@ -19,6 +20,7 @@ const TOOLS = [
   { icon: Search, name: "search_code", text: "Text or regex search across one or all projects." },
   { icon: Package, name: "list_zip_contents · read_release_file", text: "Uploaded release files, including files inside zips." },
   { icon: ImageIcon, name: "view_image", text: "Gallery images, so agents can see screenshots." },
+  { icon: Lock, name: 'code: "dev"', text: "Private dev code (harnesses, tooling): needs access level “All projects + dev code”." },
 ];
 
 export default async function McpAdminPage() {
@@ -120,7 +122,7 @@ export default async function McpAdminPage() {
                 <PlugZap className="size-4 text-muted" />
                 <span className="font-medium">{g.clientName}</span>
                 <span className="font-mono text-xs text-muted">{g.redirectHost}</span>
-                {g.scope === "all" ? <Badge color="amber">All projects</Badge> : <Badge color="green">Public only</Badge>}
+                <Badge color={scopeMeta(g.scope).tone}>{scopeMeta(g.scope).title}</Badge>
                 <span className="ml-auto text-xs text-muted">
                   Approved {formatDateTime(g.createdAt)} · {g.lastUsedAt ? `last used ${formatDateTime(g.lastUsedAt)}` : "never used"}
                 </span>
@@ -151,7 +153,7 @@ export default async function McpAdminPage() {
                 <KeyRound className="size-4 text-muted" />
                 <span className="font-medium">{t.name}</span>
                 <span className="font-mono text-xs text-muted">{t.tokenPrefix}…</span>
-                {t.scope === "all" ? <Badge color="amber">All projects</Badge> : <Badge color="green">Public only</Badge>}
+                <Badge color={scopeMeta(t.scope).tone}>{scopeMeta(t.scope).title}</Badge>
                 <span className="ml-auto text-xs text-muted">
                   Created {formatDateTime(t.createdAt)} · {t.lastUsedAt ? `last used ${formatDateTime(t.lastUsedAt)}` : "never used"}
                 </span>

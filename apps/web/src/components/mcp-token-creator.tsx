@@ -3,6 +3,7 @@
 import { KeyRound, TriangleAlert } from "lucide-react";
 import { useActionState } from "react";
 import { createMcpToken, type TokenFormState } from "@/lib/actions/admin";
+import { SCOPE_OPTIONS } from "@/lib/scopes";
 import { CopyField } from "./copy-field";
 
 function Snippet({ label, value }: { label: string; value: string }) {
@@ -29,13 +30,8 @@ export function McpTokenCreator({ endpoint }: { endpoint: string }) {
         </button>
         <fieldset className="sm:col-span-2">
           <legend className="label">Can read</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {(
-              [
-                ["public", "Public projects only", "What any visitor can see: public projects, their live code and published releases."],
-                ["all", "All projects", "Also private projects, older code uploads and draft releases. For your own agents only."],
-              ] as const
-            ).map(([value, title, hint]) => (
+          <div className="grid gap-2 sm:grid-cols-3">
+            {SCOPE_OPTIONS.map(({ value, title, hint }) => (
               <label
                 key={value}
                 className="flex cursor-pointer gap-3 rounded-lg border border-border p-3 transition has-checked:border-accent has-checked:bg-accent/10"

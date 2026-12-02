@@ -201,7 +201,11 @@ export async function setCurrentSnapshot(projectId: string, snapshotId: string):
     .where(and(eq(snapshots.id, snapshotId), eq(snapshots.projectId, projectId)))
     .get();
   if (!snap) return;
-  db.update(projects).set({ currentSnapshotId: snap.id, updatedAt: new Date() }).where(eq(projects.id, projectId)).run();
+  // A dev upload can only become the live dev code — never the public code.
+  db.update(projects)
+    .set(snap.channel === "dev" ? { devSnapshotId: snap.id } : { currentSnapshotId: snap.id, updatedAt: new Date() })
+    .where(eq(projects.id, projectId))
+    .run();
   refreshAll();
 }
 
@@ -209,7 +213,7 @@ export async function removeSnapshot(projectId: string, snapshotId: string): Pro
   await requireAdmin();
   const db = getDb();
   const project = db.select().from(projects).where(eq(projects.id, projectId)).get();
-  if (!project || project.currentSnapshotId === snapshotId) return;
+  if (!project || project.currentSnapshotId === snapshotId || project.devSnapshotId === snapshotId) return;
   db.delete(snapshots)
     .where(and(eq(snapshots.id, snapshotId), eq(snapshots.projectId, projectId)))
     .run();

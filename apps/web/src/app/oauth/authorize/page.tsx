@@ -6,6 +6,7 @@ import { LogoMark } from "@/components/logo";
 import { isAdmin } from "@/lib/auth";
 import { checkAuthorize, readAuthorizeParams, redirectWith } from "@/lib/oauth-authorize";
 import { oauthUrls } from "@/lib/oauth-config";
+import { SCOPE_OPTIONS } from "@/lib/scopes";
 
 export const metadata: Metadata = { title: "Connect an app", robots: { index: false } };
 
@@ -58,12 +59,7 @@ export default async function AuthorizePage({ searchParams }: PageProps<"/oauth/
         <fieldset>
           <legend className="label">It may read</legend>
           <div className="space-y-2">
-            {(
-              [
-                ["public", "Public projects only", "Public projects, their live code and published releases."],
-                ["all", "All projects", "Also private projects, older code uploads and draft releases."],
-              ] as const
-            ).map(([value, title, hint]) => (
+            {SCOPE_OPTIONS.map(({ value, title, hint }) => (
               <label
                 key={value}
                 className="flex cursor-pointer gap-3 rounded-lg border border-border p-3 transition has-checked:border-accent has-checked:bg-accent/10"

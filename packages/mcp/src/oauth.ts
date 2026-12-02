@@ -29,8 +29,8 @@ const CODE_TTL_MS = 10 * 60 * 1000;
 const CIMD_CACHE_MS = 24 * 60 * 60 * 1000;
 
 /** OAuth scope strings ↔ what the token may read. */
-export const OAUTH_SCOPES: Record<string, ApiTokenScope> = { "mcp:public": "public", "mcp:all": "all" };
-export const scopeString = (scope: ApiTokenScope) => (scope === "all" ? "mcp:all" : "mcp:public");
+export const OAUTH_SCOPES: Record<string, ApiTokenScope> = { "mcp:public": "public", "mcp:all": "all", "mcp:dev": "dev" };
+export const scopeString = (scope: ApiTokenScope) => `mcp:${scope}`;
 
 export class OAuthError extends Error {
   constructor(

@@ -28,6 +28,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/proje
   const fd = await request.formData();
   const message = String(fd.get("message") ?? "").trim().slice(0, 500) || "Code upload";
   const makeCurrent = fd.get("makeCurrent") !== "false";
+  // "dev": private development code, never shown on the public site.
+  const channel = fd.get("channel") === "dev" ? "dev" : "public";
   const archive = fd.get("archive");
   const files = fd.getAll("files").filter((f): f is File => f instanceof File);
   const paths = fd.getAll("paths").map(String);
@@ -36,7 +38,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/proje
     return Response.json({ error: "Choose a .zip file or a folder to upload." }, { status: 400 });
   }
 
-  const snap = db.insert(snapshots).values({ projectId: project.id, message }).returning().get();
+  const snap = db.insert(snapshots).values({ projectId: project.id, message, channel }).returning().get();
   try {
     let stats;
     if (archive instanceof File && archive.size > 0) {
@@ -53,7 +55,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/proje
     db.update(snapshots).set(stats).where(eq(snapshots.id, snap.id)).run();
     if (makeCurrent) {
       db.update(projects)
-        .set({ currentSnapshotId: snap.id, updatedAt: new Date() })
+        .set(channel === "dev" ? { devSnapshotId: snap.id } : { currentSnapshotId: snap.id, updatedAt: new Date() })
         .where(eq(projects.id, project.id))
         .run();
     }

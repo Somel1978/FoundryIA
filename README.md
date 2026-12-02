@@ -161,10 +161,18 @@ Claude requires the advertised resource to equal the URL you enter exactly.
 Tokens are created in **Admin → AI agents (MCP)**. A token is shown once, and only its hash is stored.
 The page gives ready-to-paste setup for the new token. Each token has a scope:
 
-| Scope | Can read |
+| Access level | Can read |
 | --- | --- |
 | Public projects only | What any visitor sees: public projects, their live code, published releases |
-| All projects | Also private projects, older code uploads and draft releases |
+| All projects | Also private projects, older public code uploads and draft releases |
+| All projects + dev code | Also each project's **private dev code** |
+
+**Private dev code.** Each project's Code tab has a second area, *Private dev code*, for
+development packages, test harnesses and tooling. It has its own uploads and "current" version, and
+it is never shown on the site, in the source download or to visitors. Agents read it with
+`code: "dev"` on `list_files`, `read_file` and `search_code`, and only with the access level above.
+"All projects" tokens and approvals don't include it. The admin can download any upload as a .zip
+from the Code tab.
 
 Revoking a token cuts access immediately. The admin list shows when each token was last used.
 Each token is limited to 300 requests per minute.
@@ -174,7 +182,7 @@ Each token is limited to 300 requests per minute.
 | Tool | What it does |
 | --- | --- |
 | `list_projects`, `get_project` | Projects, code snapshots, releases (notes and files), Foundry module, media |
-| `list_files` | Files of the live code (or an older snapshot), with sizes |
+| `list_files` | Files of the live code (or private dev code, or an older snapshot), with sizes |
 | `read_file` | A source file with line numbers, in pages of 2,000 lines (`start_line` / `end_line`) |
 | `search_code` | Text or regex search across one or all projects, with path and glob filters |
 | `list_zip_contents`, `read_release_file` | Uploaded release files, including files inside zips |

@@ -32,7 +32,16 @@ function Status({ error, success }: { error: string | null; success: string | nu
 }
 
 /** Upload a project's source as a .zip or by picking a local folder. */
-export function CodeUploader({ projectId, maxBytes }: { projectId: string; maxBytes: number }) {
+export function CodeUploader({
+  projectId,
+  maxBytes,
+  channel = "public",
+}: {
+  projectId: string;
+  maxBytes: number;
+  /** "dev": private development code, never shown on the public site. */
+  channel?: "public" | "dev";
+}) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [mode, setMode] = useState<"zip" | "folder">("zip");
@@ -47,6 +56,7 @@ export function CodeUploader({ projectId, maxBytes }: { projectId: string; maxBy
     const form = e.currentTarget;
     const fd = new FormData();
     fd.set("message", (form.elements.namedItem("message") as HTMLInputElement).value);
+    fd.set("channel", channel);
     fd.set("makeCurrent", (form.elements.namedItem("makeCurrent") as HTMLInputElement).checked ? "true" : "false");
     if (mode === "zip") {
       const file = (form.elements.namedItem("archive") as HTMLInputElement).files?.[0];
@@ -105,11 +115,12 @@ export function CodeUploader({ projectId, maxBytes }: { projectId: string; maxBy
         </div>
       )}
       <div>
-        <label className="label" htmlFor="message">Description</label>
-        <input id="message" name="message" className="input" placeholder="e.g. v1.2 sources" maxLength={500} />
+        <label className="label" htmlFor={`message-${channel}`}>Description</label>
+        <input id={`message-${channel}`} name="message" className="input" placeholder="e.g. v1.2 sources" maxLength={500} />
       </div>
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="makeCurrent" defaultChecked /> Make this the live version
+        <input type="checkbox" name="makeCurrent" defaultChecked />{" "}
+        {channel === "dev" ? "Make this the current dev code" : "Make this the live version"}
       </label>
       <div className="flex items-center gap-4">
         <button type="submit" className="btn btn-primary" disabled={busy}>

@@ -17,6 +17,10 @@ export type Visibility = (typeof VISIBILITY)[number];
 export const ISSUE_STATUS = ["open", "accepted", "rejected", "closed"] as const;
 export type IssueStatus = (typeof ISSUE_STATUS)[number];
 
+/** "public": the code shown on the site. "dev": private development code (harnesses, tooling), never public. */
+export const CODE_CHANNEL = ["public", "dev"] as const;
+export type CodeChannel = (typeof CODE_CHANNEL)[number];
+
 export const MEDIA_KIND = ["image", "video", "embed"] as const;
 export type MediaKind = (typeof MEDIA_KIND)[number];
 
@@ -32,6 +36,8 @@ export const projects = sqliteTable("projects", {
   /** Whether visitors can open issues / propose fixes on a public project. */
   acceptSuggestions: integer("accept_suggestions", { mode: "boolean" }).notNull().default(true),
   currentSnapshotId: text("current_snapshot_id"),
+  /** Live private dev-code snapshot (channel "dev"); never shown on the public site. */
+  devSnapshotId: text("dev_snapshot_id"),
   /** Image shown as the project's card thumbnail / cover (a project_media id). */
   thumbnailMediaId: text("thumbnail_media_id"),
   createdAt: createdAt(),
@@ -49,6 +55,7 @@ export const snapshots = sqliteTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
     message: text("message").notNull().default(""),
+    channel: text("channel", { enum: CODE_CHANNEL }).notNull().default("public"),
     fileCount: integer("file_count").notNull().default(0),
     totalBytes: integer("total_bytes").notNull().default(0),
     createdAt: createdAt(),
@@ -175,7 +182,11 @@ export const fixSuggestions = sqliteTable(
   (t) => [index("fix_suggestions_project_idx").on(t.projectId)],
 );
 
-export const API_TOKEN_SCOPE = ["public", "all"] as const;
+/**
+ * "public": what visitors see. "all": also private projects, older uploads and
+ * drafts. "dev": everything in "all" plus private dev code.
+ */
+export const API_TOKEN_SCOPE = ["public", "all", "dev"] as const;
 export type ApiTokenScope = (typeof API_TOKEN_SCOPE)[number];
 
 /**
@@ -188,7 +199,7 @@ export const apiTokens = sqliteTable("api_tokens", {
   tokenHash: text("token_hash").notNull().unique(),
   /** First characters of the token, to recognise it in the list. */
   tokenPrefix: text("token_prefix").notNull(),
-  /** "public": public projects & published releases only. "all": everything. */
+  /** See API_TOKEN_SCOPE. */
   scope: text("scope", { enum: API_TOKEN_SCOPE }).notNull().default("public"),
   lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
   createdAt: createdAt(),

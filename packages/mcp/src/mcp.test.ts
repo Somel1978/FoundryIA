@@ -16,7 +16,7 @@ const mcp = await import("./index");
 
 type ToolResult = { isError?: boolean; content: { type: string; text?: string; data?: string; mimeType?: string }[] };
 
-async function connect(scope: "public" | "all") {
+async function connect(scope: "public" | "all" | "dev") {
   const server = mcp.createFoundryMcpServer({ scope, origin: "https://code.example.com" });
   const client = new Client({ name: "test", version: "1.0.0" });
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -46,7 +46,12 @@ before(async () => {
     { path: "big.txt", data: strToU8(longFile) },
     { path: "logo.bin", data: new Uint8Array([0, 1, 2, 3]) },
   ]);
-  d.update(db.projects).set({ currentSnapshotId: snap.id }).where(db.eq(db.projects.id, pub.id)).run();
+  const dev = d.insert(db.snapshots).values({ projectId: pub.id, message: "harness", channel: "dev" }).returning().get();
+  await storage.writeSnapshot(dev.id, [
+    { path: "harness/run-tests.mjs", data: strToU8("// dev harness\nexport const DEV_ONLY_MARKER = 'harness-ok';\n") },
+    { path: "DEV.md", data: strToU8("# Dev tooling\n") },
+  ]);
+  d.update(db.projects).set({ currentSnapshotId: snap.id, devSnapshotId: dev.id }).where(db.eq(db.projects.id, pub.id)).run();
 
   const rel = d.insert(db.releases).values({ projectId: pub.id, tag: "v1.0.0", title: "First", published: true, publishedAt: new Date() }).returning().get();
   const zip = zipSync({ "module/module.json": strToU8('{"id":"stream-dock","version":"1.0.0"}'), "plugin/readme.txt": strToU8("plugin\nnotes") });
@@ -165,6 +170,39 @@ describe("all-scope token", () => {
     assert.equal(info.releases.length, 2);
     const old = info.snapshots.find((s: { message: string }) => s.message === "old");
     assert.match((await textOf("read_file", { project: "stream-dock", path: "README.md", snapshot: old.id })).text, /old readme/);
+  });
+});
+
+describe("private dev code", () => {
+  const devId = () => db.getDb().select().from(db.snapshots).where(db.eq(db.snapshots.channel, "dev")).get()!.id;
+
+  test("is invisible to public and all-projects tokens", async () => {
+    for (const scope of ["public", "all"] as const) {
+      const { textOf } = await connect(scope);
+      const files = await textOf("list_files", { project: "stream-dock", code: "dev" });
+      assert.equal(files.error, true);
+      assert.match(files.text, /All projects \+ dev code/);
+      assert.equal((await textOf("read_file", { project: "stream-dock", path: "harness/run-tests.mjs", snapshot: devId() })).error, true);
+      assert.equal((await textOf("search_code", { query: "DEV_ONLY_MARKER", code: "dev" })).error, true);
+      assert.doesNotMatch((await textOf("search_code", { query: "DEV_ONLY_MARKER" })).text, /harness/);
+      const info = JSON.parse((await textOf("get_project", { project: "stream-dock" })).text);
+      assert.ok(info.snapshots.every((s: { code: string }) => s.code === "public"));
+      assert.doesNotMatch((await textOf("list_projects")).text, /devCode/);
+    }
+  });
+
+  test("is readable, listable and searchable with dev access", async () => {
+    const { textOf } = await connect("dev");
+    assert.match((await textOf("list_files", { project: "stream-dock", code: "dev" })).text, /harness\/run-tests\.mjs/);
+    assert.match((await textOf("read_file", { project: "stream-dock", path: "harness/run-tests.mjs", code: "dev" })).text, /^2\texport const DEV_ONLY_MARKER/m);
+    assert.match((await textOf("read_file", { project: "stream-dock", path: "harness/run-tests.mjs", snapshot: devId() })).text, /harness-ok/);
+    assert.match((await textOf("search_code", { query: "DEV_ONLY_MARKER", code: "dev" })).text, /stream-dock\/harness\/run-tests\.mjs:2:/);
+    const info = JSON.parse((await textOf("get_project", { project: "stream-dock" })).text);
+    assert.ok(info.snapshots.some((s: { code: string; live: boolean }) => s.code === "dev" && s.live));
+    assert.match((await textOf("list_projects")).text, /"devCode"/);
+    // Public code is still the default.
+    assert.match((await textOf("read_file", { project: "stream-dock", path: "README.md" })).text, /Stream Dock/);
+    assert.equal((await textOf("list_files", { project: "secret-tool", code: "dev" })).error, true); // no dev upload there
   });
 });
 

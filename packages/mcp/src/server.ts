@@ -29,6 +29,7 @@ const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: 
 const INSTRUCTIONS = `Modules for Virtual Tabletops hosts code projects (many are Foundry VTT modules) with their source code, releases and media.
 Start with list_projects, then get_project for a project's snapshots, releases, release files and media.
 Browse code with list_files and read it with read_file (line-numbered; page with start_line/end_line).
+Projects may also have private dev code (harnesses, tooling): pass code: "dev" to list_files, read_file and search_code when your access allows it.
 Find code with search_code. Release uploads: list_zip_contents and read_release_file read inside zips. view_image shows gallery images.
 Everything is read-only.`;
 
@@ -45,6 +46,10 @@ async function run<T>(fn: () => Promise<T> | T) {
 }
 
 const projectArg = z.string().min(1).max(200).describe("Project slug from list_projects (e.g. \"stream-dock\").");
+const codeArg = z
+  .enum(["public", "dev"])
+  .optional()
+  .describe('Which code: "public" (default, what the site shows) or "dev" (private development code; needs dev access).');
 const snapshotArg = z
   .string()
   .max(64)
@@ -100,6 +105,14 @@ export function createFoundryMcpServer({ scope, origin }: FoundryMcpOptions): Mc
               url: projectUrl(p.slug),
               updated: p.updatedAt.toISOString(),
               code: live ? { files: live.fileCount, size: formatBytes(live.totalBytes) } : null,
+              ...(access.dev
+                ? {
+                    devCode: (() => {
+                      const dev = access.snapshots(p).find((s) => s.id === p.devSnapshotId);
+                      return dev ? { files: dev.fileCount, size: formatBytes(dev.totalBytes) } : null;
+                    })(),
+                  }
+                : {}),
               latestRelease: releases.find((r) => r.published)?.tag ?? null,
               foundryModule: foundry ? { id: foundry.packageId, version: foundry.packageVersion } : null,
             };
@@ -131,7 +144,8 @@ export function createFoundryMcpServer({ scope, origin }: FoundryMcpOptions): Mc
           updated: p.updatedAt.toISOString(),
           snapshots: access.snapshots(p).map((s) => ({
             id: s.id,
-            live: s.id === p.currentSnapshotId,
+            code: s.channel,
+            live: s.id === p.currentSnapshotId || s.id === p.devSnapshotId,
             message: s.message,
             files: s.fileCount,
             size: formatBytes(s.totalBytes),
@@ -182,14 +196,15 @@ export function createFoundryMcpServer({ scope, origin }: FoundryMcpOptions): Mc
         project: projectArg,
         path: z.string().max(1000).optional().describe("Folder to list, e.g. \"src/scripts\". Default: the whole project."),
         recursive: z.boolean().optional().describe("Include sub-folders (default true). false lists one folder level."),
+        code: codeArg,
         snapshot: snapshotArg,
       },
       annotations: READ_ONLY,
     },
-    ({ project: ref, path: dir = "", recursive = true, snapshot }) =>
+    ({ project: ref, path: dir = "", recursive = true, code, snapshot }) =>
       run(async () => {
         const p = access.project(ref);
-        const snapId = access.snapshotId(p, snapshot);
+        const snapId = access.snapshotId(p, snapshot, code);
         const info = await statPath(snapId, dir);
         if (!info) throw new NotFound(`No file or folder "${dir}" in ${p.slug}.`);
         if (info.type === "file") return text(`${info.path}\t${formatBytes(info.size)} (a file — use read_file)`);
@@ -216,13 +231,19 @@ export function createFoundryMcpServer({ scope, origin }: FoundryMcpOptions): Mc
       title: "Read a file",
       description:
         "Reads a source file with line numbers (number, tab, text). Long files come back in pages: call again with start_line to continue.",
-      inputSchema: { project: projectArg, path: z.string().min(1).max(1000).describe("File path from list_files."), ...lineArgs, snapshot: snapshotArg },
+      inputSchema: {
+        project: projectArg,
+        path: z.string().min(1).max(1000).describe("File path from list_files."),
+        ...lineArgs,
+        code: codeArg,
+        snapshot: snapshotArg,
+      },
       annotations: READ_ONLY,
     },
-    ({ project: ref, path: file, start_line, end_line, snapshot }) =>
+    ({ project: ref, path: file, start_line, end_line, code, snapshot }) =>
       run(async () => {
         const p = access.project(ref);
-        const snapId = access.snapshotId(p, snapshot);
+        const snapId = access.snapshotId(p, snapshot, code);
         const info = await statPath(snapId, file);
         if (!info || info.type !== "file") throw new NotFound(`No file "${file}" in ${p.slug}. Use list_files.`);
         if (info.size > LIMITS.maxFileBytes) throw new RangeError(`${info.path} is ${formatBytes(info.size)}, too large to read.`);
@@ -236,7 +257,7 @@ export function createFoundryMcpServer({ scope, origin }: FoundryMcpOptions): Mc
     {
       title: "Search code",
       description:
-        "Searches the live code of one project (or all readable projects) for text or a regular expression. Returns project/path:line: text for each match.",
+        "Searches the live code (public by default, or private dev code) of one project or all readable projects for text or a regular expression. Returns project/path:line: text for each match.",
       inputSchema: {
         query: z.string().min(1).max(500).describe("Text to find, or a JavaScript regular expression when regex is true."),
         project: projectArg.optional().describe("Limit to one project. Default: all readable projects."),
@@ -245,10 +266,11 @@ export function createFoundryMcpServer({ scope, origin }: FoundryMcpOptions): Mc
         path_prefix: z.string().max(1000).optional().describe("Only files under this folder, e.g. \"module/scripts\"."),
         file_pattern: z.string().max(200).optional().describe("Only files matching this glob, e.g. \"*.js\" or \"src/**/*.ts\"."),
         max_results: z.number().int().min(1).max(500).optional().describe("Default 100."),
+        code: codeArg,
       },
       annotations: READ_ONLY,
     },
-    ({ query, project: ref, regex = false, case_sensitive = false, path_prefix, file_pattern, max_results = 100 }) =>
+    ({ query, project: ref, regex = false, case_sensitive = false, path_prefix, file_pattern, max_results = 100, code = "public" }) =>
       run(async () => {
         let matcher: RegExp;
         try {
@@ -258,14 +280,16 @@ export function createFoundryMcpServer({ scope, origin }: FoundryMcpOptions): Mc
         }
         const glob = file_pattern ? globToRegExp(file_pattern) : null;
         const prefix = path_prefix?.replace(/^\/+|\/+$/g, "");
+        if (code === "dev" && !access.dev) throw new NotFound('Private dev code needs access level "All projects + dev code".');
         const targets = ref ? [access.project(ref)] : access.projects();
         const results: string[] = [];
         let filesSearched = 0;
 
         outer: for (const p of targets) {
-          if (!p.currentSnapshotId) continue;
-          const root = snapshotDir(p.currentSnapshotId);
-          for (const f of await listAllFiles(p.currentSnapshotId)) {
+          const snapId = code === "dev" ? p.devSnapshotId : p.currentSnapshotId;
+          if (!snapId) continue;
+          const root = snapshotDir(snapId);
+          for (const f of await listAllFiles(snapId)) {
             if (prefix && !(f === prefix || f.startsWith(`${prefix}/`))) continue;
             if (glob && !glob.test(file_pattern!.includes("/") ? f : path.posix.basename(f))) continue;
             const full = path.join(root, f);
