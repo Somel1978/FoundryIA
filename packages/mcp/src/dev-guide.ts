@@ -8,8 +8,9 @@ public site. Agents read it with access level "All projects + dev code" (code: "
 - **Project dev code** (project → Code → Private dev code): what only this project needs — its harness
   suites, fixtures, audits, briefs.
 - **Shared package** (Admin → Shared packages): code reused by several projects, e.g. a common harness
-  framework. Give it an *original location* (the absolute path it lives at on the build machine, e.g.
-  /home/claude/shared/harness-core); links that point under it resolve to the package.
+  framework. It lives at /home/claude/shared/<name> (its *original location*); links that point under
+  it resolve to the package. Declare that path in the package's own dev.json, so the site picks it up
+  on upload:  { "origin": "/home/claude/shared/harness-core", ... }
 - **Never upload licensed third-party sources** (e.g. the Foundry VTT client). Declare them as external
   requirements instead (below).
 
@@ -57,8 +58,8 @@ rebuilds the release that is live on the site.
    - release: a script that builds the release zip from module/; its file list and module.json must
      match the live release (compare with list_zip_contents).
 4. **Generic harness code** (Foundry boot, browser driving, test runner) belongs in a shared package.
-   If none exists yet, make one, with original location /home/claude/shared/<name>, link to it, and
-   tell the user to upload it before the module's dev code.
+   If none exists yet, make one at /home/claude/shared/<name> with "origin" set to that path in its
+   dev.json, link to it, and tell the user to upload it before the module's dev code.
 5. **If the source you have differs from the live public code**, say so and ask which is right
    before packaging; never pick one silently.
 6. **Verify before handing over:** unzip into a different folder, point FOUNDRY_ROOT at a different

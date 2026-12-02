@@ -10,6 +10,7 @@ import {
 } from "@foundry/storage";
 import { isAdmin } from "@/lib/auth";
 import { MAX_UPLOAD_BYTES } from "@/lib/config";
+import { originFromDevJson } from "@/lib/shared-origin";
 
 /**
  * Uploads a new code snapshot, either as a single .zip (`archive`) or as a
@@ -59,8 +60,16 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/proje
         .where(eq(projects.id, project.id))
         .run();
     }
+    // A shared package says where it lives in its own dev.json ("origin"); the live version wins.
+    let originPath: string | null = null;
+    if (project.kind === "shared" && makeCurrent) {
+      originPath = await originFromDevJson(snap.id);
+      if (originPath && originPath !== project.originPath) {
+        db.update(projects).set({ originPath, updatedAt: new Date() }).where(eq(projects.id, project.id)).run();
+      }
+    }
     revalidatePath("/", "layout");
-    return Response.json({ ok: true, snapshotId: snap.id, ...stats });
+    return Response.json({ ok: true, snapshotId: snap.id, ...stats, ...(originPath ? { originPath } : {}) });
   } catch (err) {
     db.delete(snapshots).where(eq(snapshots.id, snap.id)).run();
     await deleteSnapshot(snap.id);

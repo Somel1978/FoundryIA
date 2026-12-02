@@ -15,18 +15,19 @@ export function SharedPackageFields({ pkg }: { pkg?: Project }) {
         </div>
       </div>
       <div>
-        <label className="label" htmlFor="originPath">Original location (optional)</label>
+        <label className="label" htmlFor="originPath">Original location</label>
         <input
           id="originPath"
           name="originPath"
           className="input font-mono"
           maxLength={500}
           defaultValue={pkg?.originPath ?? ""}
-          placeholder="/home/claude/shared/harness-core"
+          placeholder="e.g. /home/claude/shared/harness-core"
         />
         <p className="hint">
-          Where this package lives on the machine where dev code is built. Symbolic links in projects&apos; dev code that point
-          under this path resolve to this package, for agents and for get_dev_download&apos;s setup script.
+          The folder this package lives in where dev code is built. Filled in from the package&apos;s own{" "}
+          <code>dev.json</code> (<code>&quot;origin&quot;</code>) when you upload it. Links in projects&apos; dev code that
+          point under it resolve to this package.
         </p>
       </div>
       <div>

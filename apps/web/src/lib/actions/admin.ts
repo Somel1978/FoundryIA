@@ -27,6 +27,7 @@ import { deleteMedia, deleteReleaseAsset, deleteSnapshot, deriveSnapshot, readSn
 import { createApiToken, deleteApiToken, revokeGrant, setPublicAccess } from "@foundry/mcp";
 import { requireAdmin } from "../auth";
 import { deleteBackupFile, startBackup } from "../backups";
+import { cleanOrigin } from "../shared-origin";
 import { parseEmbed } from "../embed";
 import { attachPackage, detachPackage } from "../foundry";
 import { slugify } from "../format";
@@ -358,6 +359,18 @@ export async function createSharedPackage(_prev: FormState, fd: FormData): Promi
   if (!id) return result;
   refreshAll();
   redirect(`/admin/shared/${id}`);
+}
+
+export async function setSharedOrigin(id: string, origin: string): Promise<void> {
+  await requireAdmin();
+  const originPath = cleanOrigin(origin);
+  if (!originPath) return;
+  getDb()
+    .update(projects)
+    .set({ originPath, updatedAt: new Date() })
+    .where(and(eq(projects.id, id), eq(projects.kind, "shared")))
+    .run();
+  revalidatePath(`/admin/shared/${id}`);
 }
 
 export async function updateSharedPackage(id: string, _prev: FormState, fd: FormData): Promise<FormState> {
