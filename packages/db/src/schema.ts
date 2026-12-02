@@ -175,6 +175,25 @@ export const fixSuggestions = sqliteTable(
   (t) => [index("fix_suggestions_project_idx").on(t.projectId)],
 );
 
+export const API_TOKEN_SCOPE = ["public", "all"] as const;
+export type ApiTokenScope = (typeof API_TOKEN_SCOPE)[number];
+
+/**
+ * Access tokens for the MCP endpoint (AI agents). Only a SHA-256 hash of the
+ * token is stored; the token itself is shown once when created.
+ */
+export const apiTokens = sqliteTable("api_tokens", {
+  id: id(),
+  name: text("name").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  /** First characters of the token, to recognise it in the list. */
+  tokenPrefix: text("token_prefix").notNull(),
+  /** "public": public projects & published releases only. "all": everything. */
+  scope: text("scope", { enum: API_TOKEN_SCOPE }).notNull().default("public"),
+  lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
+  createdAt: createdAt(),
+});
+
 export const projectsRelations = relations(projects, ({ many }) => ({
   snapshots: many(snapshots),
   media: many(projectMedia),
@@ -214,5 +233,6 @@ export type Snapshot = typeof snapshots.$inferSelect;
 export type Release = typeof releases.$inferSelect;
 export type ReleaseAsset = typeof releaseAssets.$inferSelect;
 export type ProjectMedia = typeof projectMedia.$inferSelect;
+export type ApiToken = typeof apiTokens.$inferSelect;
 export type Issue = typeof issues.$inferSelect;
 export type FixSuggestion = typeof fixSuggestions.$inferSelect;

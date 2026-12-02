@@ -14,10 +14,12 @@ export {
   inspectFoundryModuleZip,
   repackFoundryModule,
   isNewerVersion,
+  pickLiveRelease,
   type FoundryInspection,
   type FoundryModuleManifest,
 } from "./foundry";
-export { deleteMedia, mediaSize, mediaStream, saveMedia, sniffMedia, type SniffedMedia } from "./media";
+export { deleteMedia, mediaSize, mediaStream, readMedia, saveMedia, sniffMedia, type SniffedMedia } from "./media";
+export { listZipEntries, readZipEntry, type ZipEntryInfo } from "./zip";
 
 export const LIMITS = {
   maxFiles: 20_000,

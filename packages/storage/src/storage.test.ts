@@ -154,10 +154,37 @@ describe("foundry module zips", () => {
     assert.equal(storage.inspectFoundryModuleZip(strToU8("not a zip")).ok, false);
   });
 
+  test("picks the live release by highest version, then latest publish", () => {
+    const r = (tag: string, packageVersion: string | null, day: number) => ({ tag, packageVersion, publishedAt: new Date(2026, 0, day) });
+    const pick = (list: ReturnType<typeof r>[]) => storage.pickLiveRelease(list)?.tag;
+    assert.equal(pick([r("a", "1.2.0", 1), r("b", "1.10.0", 2), r("c", "0.9.0", 3)]), "b");
+    assert.equal(pick([r("a", "1.0.0", 1), r("b", "1.0.0", 5)]), "b");
+    assert.equal(pick([r("a", null, 1)]), undefined);
+    assert.equal(pick([]), undefined);
+  });
+
   test("compares versions like Foundry", () => {
     assert.equal(storage.isNewerVersion("1.10.0", "1.9.9"), true);
     assert.equal(storage.isNewerVersion("1.2.0", "1.2.0"), false);
     assert.equal(storage.isNewerVersion("1.2", "1.2.1"), false);
     assert.equal(storage.isNewerVersion("2.0.0", "1.99.0"), true);
+  });
+});
+
+describe("zip helpers", () => {
+  const zip = zipSync({ "a/b.txt": strToU8("hello"), "c.json": strToU8("{}"), "big.bin": new Uint8Array(5000) });
+
+  test("lists entries without inflating", () => {
+    assert.deepEqual(storage.listZipEntries(zip), [
+      { path: "a/b.txt", size: 5 },
+      { path: "big.bin", size: 5000 },
+      { path: "c.json", size: 2 },
+    ]);
+  });
+
+  test("reads one entry, null when missing, refuses oversized", () => {
+    assert.equal(new TextDecoder().decode(storage.readZipEntry(zip, "a/b.txt", 1000)!), "hello");
+    assert.equal(storage.readZipEntry(zip, "nope.txt", 1000), null);
+    assert.throws(() => storage.readZipEntry(zip, "big.bin", 1000), RangeError);
   });
 });

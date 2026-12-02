@@ -24,7 +24,9 @@
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "server-only": "^0.0.1",
-    "shiki": "^4.3.3"
+    "shiki": "^4.3.3",
+    "@foundry/mcp": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.2"
   },
   "devDependencies": {
     "@foundry/tsconfig": "workspace:*",

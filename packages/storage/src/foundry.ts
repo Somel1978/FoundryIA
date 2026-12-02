@@ -136,3 +136,19 @@ export function isNewerVersion(candidate: string, current: string): boolean {
   }
   return false;
 }
+
+/**
+ * The release Foundry installs/updates to: among published releases with a
+ * module package, the highest module version (ties → most recently published).
+ */
+export function pickLiveRelease<T extends { packageVersion: string | null; publishedAt: Date | null }>(
+  candidates: T[],
+): T | undefined {
+  return candidates.reduce<T | undefined>((best, r) => {
+    if (!r.packageVersion) return best;
+    if (!best) return r;
+    if (isNewerVersion(r.packageVersion, best.packageVersion ?? "")) return r;
+    if (r.packageVersion === best.packageVersion && (r.publishedAt?.getTime() ?? 0) > (best.publishedAt?.getTime() ?? 0)) return r;
+    return best;
+  }, undefined);
+}

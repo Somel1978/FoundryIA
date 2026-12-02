@@ -1,0 +1,27 @@
+{
+  "name": "@foundry/mcp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "tsx --test src/*.test.ts"
+  },
+  "dependencies": {
+    "@foundry/db": "workspace:*",
+    "@foundry/storage": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "fflate": "^0.8.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@foundry/env": "workspace:*",
+    "@foundry/tsconfig": "workspace:*",
+    "@types/node": "^22.18.0",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}

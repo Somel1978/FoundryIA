@@ -25,7 +25,7 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   // Workspace packages ship TypeScript source.
-  transpilePackages: ["@foundry/db", "@foundry/storage", "@foundry/env"],
+  transpilePackages: ["@foundry/db", "@foundry/storage", "@foundry/env", "@foundry/mcp"],
   serverExternalPackages: ["better-sqlite3"],
   poweredByHeader: false,
   experimental: {

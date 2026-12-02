@@ -18,11 +18,13 @@ import {
   releaseAssets,
   releases,
   snapshots,
+  API_TOKEN_SCOPE,
   VISIBILITY,
   type IssueStatus,
   type Visibility,
 } from "@foundry/db";
 import { deleteMedia, deleteReleaseAsset, deleteSnapshot, deriveSnapshot, readSnapshotFile } from "@foundry/storage";
+import { createApiToken, deleteApiToken } from "@foundry/mcp";
 import { requireAdmin } from "../auth";
 import { parseEmbed } from "../embed";
 import { attachPackage, detachPackage } from "../foundry";
@@ -317,6 +319,30 @@ export async function removeFoundryPackage(releaseId: string): Promise<void> {
   await requireAdmin();
   await detachPackage(releaseId);
   refreshAll();
+}
+
+// ---------------------------------------------------------------------------
+// MCP access tokens
+// ---------------------------------------------------------------------------
+
+export type TokenFormState = { error?: string; token?: string; name?: string; scope?: string } | undefined;
+
+/** Creates an MCP access token; the plain token is returned once for display. */
+export async function createMcpToken(_prev: TokenFormState, fd: FormData): Promise<TokenFormState> {
+  await requireAdmin();
+  const name = String(fd.get("name") ?? "").trim().slice(0, 100);
+  const scope = String(fd.get("scope") ?? "");
+  if (!name) return { error: "Give the token a name, e.g. the agent or computer that will use it." };
+  if (!(API_TOKEN_SCOPE as readonly string[]).includes(scope)) return { error: "Choose what the token can read." };
+  const { token } = createApiToken(name, scope as (typeof API_TOKEN_SCOPE)[number]);
+  revalidatePath("/admin/mcp");
+  return { token, name, scope };
+}
+
+export async function revokeMcpToken(id: string): Promise<void> {
+  await requireAdmin();
+  deleteApiToken(id);
+  revalidatePath("/admin/mcp");
 }
 
 // ---------------------------------------------------------------------------

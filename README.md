@@ -21,6 +21,7 @@ review suggested fixes as diffs and apply them with one click.
 | `apps/web`         | Next.js 16 (App Router, Server Actions) + Tailwind CSS v4 + Shiki + Lucide |
 | `packages/db`      | Drizzle ORM schema, migrations and client (SQLite via better-sqlite3) |
 | `packages/storage` | On-disk storage for code snapshots and release files (zip-safe)      |
+| `packages/mcp`     | Read-only MCP server (tools, access tokens) mounted at `/api/mcp`    |
 | `packages/env`     | Shared path resolution (monorepo root, data directory)              |
 | `packages/tsconfig`| Shared TypeScript configs                                            |
 
@@ -85,6 +86,7 @@ release files) lives in `./data` by default — set `DATA_DIR` to move it. Back 
 - **Media.** Images (JPG/PNG/GIF/WebP/AVIF) and videos (MP4/WebM/MOV) are verified by their file
   signature, not their name; SVG and HTML are rejected. Videos stream with seeking (HTTP Range).
   The first uploaded image becomes the thumbnail; star another to change it.
+- **AI agents** can read code and uploaded files through a token-protected MCP endpoint (see below).
 - **Foundry VTT modules** get a permanent manifest link for manual install and updates (see below).
 - **Releases** start as drafts; attach files, then publish. Download counts are tracked.
 - **Visibility.** Private projects (and their files, releases and downloads) return 404 to visitors;
@@ -128,6 +130,52 @@ already published one. A pinned per-version link is also available on the Releas
 keep the manifest link forever, so it must not depend on how someone reached the site. Make sure
 Cloudflare doesn't challenge `/p/*/module.json` or `/p/*/releases/*/module.zip` (Bot Fight Mode /
 Under Attack): Foundry fetches them from its server, not from a browser.
+
+## AI agents (MCP)
+
+Claude Code and other AI agents can read your projects through the
+[Model Context Protocol](https://modelcontextprotocol.io). The endpoint is read-only:
+
+```
+https://<PUBLIC_URL>/api/mcp        (Streamable HTTP, Authorization: Bearer <token>)
+```
+
+Create tokens in **Admin → AI agents (MCP)**. A token is shown once, and only its hash is stored.
+The page gives ready-to-paste setup for the new token. Each token has a scope:
+
+| Scope | Can read |
+| --- | --- |
+| Public projects only | What any visitor sees: public projects, their live code, published releases |
+| All projects | Also private projects, older code uploads and draft releases |
+
+Revoking a token cuts access immediately. The admin list shows when each token was last used.
+Each token is limited to 300 requests per minute.
+
+**Tools**
+
+| Tool | What it does |
+| --- | --- |
+| `list_projects`, `get_project` | Projects, code snapshots, releases (notes and files), Foundry module, media |
+| `list_files` | Files of the live code (or an older snapshot), with sizes |
+| `read_file` | A source file with line numbers, in pages of 2,000 lines (`start_line` / `end_line`) |
+| `search_code` | Text or regex search across one or all projects, with path and glob filters |
+| `list_zip_contents`, `read_release_file` | Uploaded release files, including files inside zips |
+| `view_image` | Gallery images, returned as images the agent can see |
+
+**Claude Code**
+
+```bash
+claude mcp add --transport http foundryvttai https://<PUBLIC_URL>/api/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+Other agents that support remote MCP servers use the same URL and header, e.g. in `.mcp.json`:
+`{"mcpServers":{"foundryvttai":{"type":"http","url":"…/api/mcp","headers":{"Authorization":"Bearer <token>"}}}}`.
+Clients that only run local servers can connect through a bridge such as `mcp-remote`. Claude.ai web
+connectors need OAuth, which this endpoint doesn't offer yet.
+
+With Cloudflare Bot Fight Mode or "Under Attack" on, exempt `/api/mcp` as well. Agents are not
+browsers and can't pass challenges.
 
 ## Deploying (behind a Cloudflare Tunnel)
 

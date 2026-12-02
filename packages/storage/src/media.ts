@@ -1,5 +1,5 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { dataDir } from "@foundry/env";
@@ -45,6 +45,11 @@ export async function saveMedia(id: string, data: Uint8Array): Promise<void> {
 
 export async function deleteMedia(id: string): Promise<void> {
   await rm(mediaPath(id), { force: true });
+}
+
+export async function readMedia(id: string): Promise<Uint8Array | null> {
+  const p = mediaPath(id);
+  return existsSync(p) ? new Uint8Array(await readFile(p)) : null;
 }
 
 export function mediaSize(id: string): number | null {

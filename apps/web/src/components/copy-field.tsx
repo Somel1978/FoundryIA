@@ -4,7 +4,16 @@ import { Check, Copy } from "lucide-react";
 import { useRef, useState } from "react";
 
 /** Read-only URL field with a copy button (works on plain-HTTP LAN too). */
-export function CopyField({ value, label = "Copy" }: { value: string; label?: string }) {
+export function CopyField({
+  value,
+  label = "Copy",
+  ariaLabel = "Manifest URL",
+}: {
+  value: string;
+  label?: string;
+  /** Accessible name of the field. */
+  ariaLabel?: string;
+}) {
   const [copied, setCopied] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -28,7 +37,7 @@ export function CopyField({ value, label = "Copy" }: { value: string; label?: st
         value={value}
         onFocus={(e) => e.currentTarget.select()}
         className="input font-mono text-xs"
-        aria-label="Manifest URL"
+        aria-label={ariaLabel}
       />
       <button type="button" onClick={copy} className="btn shrink-0" aria-live="polite">
         {copied ? <Check className="size-4 text-emerald-500" /> : <Copy className="size-4" />}

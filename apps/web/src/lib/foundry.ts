@@ -4,6 +4,7 @@ import {
   deleteReleasePackage,
   inspectFoundryModuleZip,
   isNewerVersion,
+  pickLiveRelease,
   readReleaseAsset,
   repackFoundryModule,
   saveReleasePackage,
@@ -42,15 +43,13 @@ export function packageZipUrl(origin: string, slug: string, tag: string): string
  * older hotfix therefore never downgrades what new installs receive.
  */
 export function liveFoundryRelease(projectId: string): Release | undefined {
-  const candidates = getDb()
-    .select()
-    .from(releases)
-    .where(and(eq(releases.projectId, projectId), eq(releases.published, true), isNotNull(releases.packageAssetId)))
-    .orderBy(desc(releases.publishedAt))
-    .all();
-  return candidates.reduce<Release | undefined>(
-    (best, r) => (!best || isNewerVersion(r.packageVersion ?? "", best.packageVersion ?? "") ? r : best),
-    undefined,
+  return pickLiveRelease(
+    getDb()
+      .select()
+      .from(releases)
+      .where(and(eq(releases.projectId, projectId), eq(releases.published, true), isNotNull(releases.packageAssetId)))
+      .orderBy(desc(releases.publishedAt))
+      .all(),
   );
 }
 
