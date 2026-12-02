@@ -38,6 +38,11 @@ public site. Agents read it with access level "All projects + dev code" (code: "
    anything secret (tokens, .env).
 5. **Include a README** saying what the dev code is for, the release it matches (e.g. "for 0.0.0.6"),
    and how to run setup and tests. Put the same version in the upload's description.
+6. **Include the handover: HANDOVER.md at the root**, the one file a new session reads first. It starts
+   with how to restore (get_dev_download for this project, FOUNDRY_ROOT), then the current state,
+   decisions and rules that still apply, verified API facts, and what's next. Keep it in the dev code,
+   not only in a chat or project notes, and update it with every upload. Older briefs and reports can
+   stay alongside it as history.
 
 ## Creating a dev environment for a module that has none
 Goal: any new chat or machine restores it with get_dev_download, runs the tests against Foundry, and
@@ -47,7 +52,7 @@ rebuilds the release that is live on the site.
    shows devCode; easy-encounters is a complete example) as the model to follow.
 2. **Layout** (recommended for new ones; existing layouts can stay):
      <project-slug>/
-       dev.json, README.md
+       dev.json, README.md, HANDOVER.md
        module/    the module's working source with its git history (.git): what you edit
        harness/   this module's test suites; links into shared packages for the generic harness
        tools/     release build, audits
