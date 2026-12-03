@@ -14,6 +14,20 @@ public site. Agents read it with access level "All projects + dev code" (code: "
 - **Never upload licensed third-party sources** (e.g. the Foundry VTT client). Declare them as external
   requirements instead (below).
 
+## Standard locations (use these in every project, so one machine serves them all)
+| What | Path where dev code is built | Variable |
+| --- | --- | --- |
+| Foundry VTT (licensed, never uploaded) | /home/claude/fvtt-src/x/foundryvtt | FOUNDRY_ROOT |
+| Shared packages | /home/claude/shared/<package-slug> | (links; resolved by the site) |
+| Third-party systems and modules, not stored (dnd5e, midi-qol, DAE, AC5e, …) | /home/claude/ext/<name>-<version>, e.g. /home/claude/ext/dnd5e-6.1.0 | <NAME>_ROOT, e.g. DND5E_ROOT, MIDI_QOL_ROOT, DAE_ROOT, AC5E_ROOT |
+| This project's dev code | /home/claude/<project-slug> | (resolve from the script's location) |
+- Use the same variable name for the same thing everywhere, and say in dev.json "external" which
+  version and where to get it (a git tag, or a file in the chat's project files).
+- Commands in dev.json ("setup", "test", "release") never set variables inline
+  (not "FOUNDRY_ROOT=/home/claude/… sh setup.sh"): the person or the setup script sets them.
+- Before choosing a version of a third-party system, check what other projects' dev.json use
+  (search_code with code "dev" and file_pattern "dev.json") and match it unless this module needs another.
+
 ## Make it portable
 1. **No hard-coded machine paths** in scripts. Resolve paths from the script's own location, and read
    external installs from environment variables:
